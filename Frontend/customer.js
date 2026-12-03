@@ -170,20 +170,3 @@ async function loadWallet() {
 $("refreshWallet").onclick = loadWallet;
 
 // ======================================================================================
-// create an account. The customer chooses the opening wallet balance in JD;
-// the page converts it to fils (integer money, constraint in 29.3.5).
-// ======================================================================================
-$("showIn").onclick = () => { $("inForm").hidden = false; $("upForm").hidden = true; };
-$("showUp").onclick = () => { $("inForm").hidden = true; $("upForm").hidden = false; };
-document.querySelectorAll("[data-amt]").forEach((b) => (b.onclick = () => { $("suBalance").value = b.dataset.amt; }));
-
-$("upForm").onsubmit = async (e) => {
-  e.preventDefault();
-  const amount = parseFloat($("suBalance").value || "0");
-  if (!(amount >= 0)) { toast("Choose a starting balance of 0 JD or more.", false); return; }
-  const email = $("suEmail").value.trim().toLowerCase();
-  const r = await api("POST", "/signup",
-    { name: $("suName").value, email: email, initial_balance: Math.round(amount * 1000) },
-    { ok: (d) => "Account created. Opening balance " + jd(d.balance) + "." });
-  if (r.ok) signIn(email); // go straight into the app
-};

@@ -5,7 +5,7 @@ from contextlib import nullcontext
 from datetime import datetime, timedelta, date          # date is used by GET /slots
 from pathlib import Path
 from typing import Optional                              # optional query/body fields
-from fastapi import FastAPI, Depends, HTTPException, Header, Query   # Query is used by GET /audit
+from fastapi import FastAPI, Depends, HTTPException, Request, Query   # Query is used by GET /audit
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, text      # CHANGED: text added (PostgreSQL advisory lock in place_order)
 from sqlalchemy.orm import Session
@@ -18,21 +18,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Database"))
 
 from cafequick_db import (engine, User, MenuItem, Wallet, WalletTransaction, Order, OrderLine,
                           OrderState, TxKind, AuditEntry, Role, Strike)
+from Backend.auth import install_auth, session_email
+from fastapi.staticfiles import StaticFiles
+
 app = FastAPI()
 
 # SQLite ignores SELECT ... FOR UPDATE. This process-local mutex keeps the slot-capacity
 # check and order insert atomic for concurrent request threads in the single-worker dev/test
 # setup. It is NOT a cross-process lock; PostgreSQL uses the transaction-scoped advisory lock.
 _sqlite_order_lock = threading.Lock()
-
-from fastapi.middleware.cors import CORSMiddleware
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://127.0.0.1:5500", "http://localhost:5500"],  # the frontend's origin
-    allow_methods=["*"],
-    allow_headers=["*"],   # lets the custom X-User-Email header through
-)
 
 class LineIn(BaseModel):
     item_id: int
@@ -55,16 +49,12 @@ def get_db():
         db.close()
 
 
-def current_user(x_user_email: str = Header(None), db: Session = Depends(get_db)):
-    # Simulated SSO: the caller says who they are via the X-User-Email header.
-    if not x_user_email:
-        raise HTTPException(401, "Missing X-User-Email header")
-    user = db.scalar(select(User).where(User.email == x_user_email))
+def current_user(request: Request, db: Session = Depends(get_db)):
+    email = session_email(request)
+    user = db.scalar(select(User).where(User.email == email))
     if not user:
         raise HTTPException(401, "Unknown user")
-    # IMPORTANT: this SELECT auto-starts a transaction on the shared session. place_order
-    # later calls `with db.begin()`, which errors if one is already open. Commit here to
-    # close the read-only transaction (FastAPI reuses the same db for both dependencies).
+    # Close the read transaction before endpoints begin their write transaction.
     db.commit()
     return user
 
@@ -613,3 +603,7 @@ def audit_log(limit: int = Query(100, ge=1, le=500), action: Optional[str] = Non
 
 from Backend.accounts import make_accounts_router
 app.include_router(make_accounts_router(get_db, current_user))
+
+# Same-origin frontend and API; register static files AFTER all API routes.
+install_auth(app, get_db)
+app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent.parent / "Frontend", html=True), name="frontend")

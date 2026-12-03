@@ -18,53 +18,17 @@
       <span id="balance" class="chip"></span>
       <button id="signOut" type="button" class="ghost light">Sign out</button>
     </span>
-    <details class="dev">
-      <summary>Connection</summary>
-      <label>API base URL
-        <input id="apiUrl" type="text" value="http://127.0.0.1:8000">
-      </label>
-    </details>
+
   </header>
 
   <!-- ===== Sign-in and sign-up (shown until the user signs in) ===== -->
   <section id="auth" class="auth">
-
-      <div class="seg" role="group" aria-label="Account">
-        <button id="showIn" type="button" class="ghost">I have an account</button>
-        <button id="showUp" type="button" class="ghost">Create an account</button>
-      </div>
-      <!-- Simulated SSO: the e-mail is sent as the X-User-Email header (see current_user in main.py).
-           No password exists in this system (NFR-03); the real one uses university single sign-on. -->
-      <form id="inForm" class="card">
-        <h2>Sign in</h2>
-        <label>University e-mail
-          <input id="email" type="text" list="seedUsers" autocomplete="username" required>
-          <datalist id="seedUsers"></datalist>
-        </label>
-        <button type="submit" class="wide">Sign in</button>
-      </form>
-      <!-- create a customer account and choose the opening wallet balance -->
-      <form id="upForm" class="card" hidden>
-        <h2>Create an account</h2>
-        <label>Full name
-          <input id="suName" type="text" maxlength="80" autocomplete="name" required>
-        </label>
-        <label>University e-mail
-          <input id="suEmail" type="text" autocomplete="email" required>
-        </label>
-        <label>Starting wallet balance (JD)
-          <input id="suBalance" type="number" min="0" max="100" step="0.5" value="10" inputmode="decimal">
-        </label>
-        <div class="chips amounts" role="group" aria-label="Quick amounts">
-          <button type="button" class="ghost small" data-amt="5">5 JD</button>
-          <button type="button" class="ghost small" data-amt="10">10 JD</button>
-          <button type="button" class="ghost small" data-amt="20">20 JD</button>
-          <button type="button" class="ghost small" data-amt="50">50 JD</button>
-        </div>
-        <p class="hint">Demo setting: in the real system a cashier loads the wallet. Maximum 100 JD.</p>
-        <button type="submit" class="wide">Create account</button>
-      </form>
-    <p class="hint">Chef or cashier? <a href="staff.html">Staff sign-in</a></p>
+    <form id="inForm" class="card">
+      <h2>Sign in</h2>
+      <p class="hint">Use your simulated university account. Authentication is handled by the university identity provider.</p>
+      <button type="submit" class="wide">Sign in with university SSO</button>
+    </form>
+    <p class="hint">Cafeteria staff? <a href="staff.html">Staff page</a></p>
   </section>
 
   <div id="app" hidden>

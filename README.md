@@ -1,3 +1,5 @@
+> **FR-01 branch update:** See [Identity/README.md](Identity/README.md) for current startup, identity design, acceptance tests and limitations. The email-header login, public signup and separate frontend server described in older sections below are superseded. Actual end-to-end and automated test results are pending.
+
 # PM_CSP27
 CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 
@@ -10,7 +12,7 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 
 | ID | Feature | Status |
 |---|---|---|
-| FR-01 | Sign-in and role-based access | Partial — roles implemented; OIDC and token validation missing |
+| FR-01 | Sign-in and role-based access | OIDC implementation on FR-01 branch — live verification pending |
 | FR-02 | Menu, prices and stock | Implemented |
 | FR-03 | Ordering and pickup slots | Partial — slot capacity and lead time implemented; working-day validation and total quantity limit need review |
 | FR-04 | Wallet payment | Implemented — integer fils and transaction ledger; PostgreSQL concurrency unverified |
@@ -35,7 +37,7 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 |---|---|---|
 | NFR-01 | 95% of menu/order requests under 1 s with 500 concurrent users | Not verified — load test pending |
 | NFR-02 | 99.5% availability during specified working hours | Not verified — monitoring evidence pending |
-| NFR-03 | HTTPS, OIDC-only sign-in, endpoint RBAC | Partial — role checks exist; trusted authentication and HTTPS missing |
+| NFR-03 | HTTPS, OIDC-only sign-in, endpoint RBAC | OIDC and RBAC implemented on FR-01 branch; HTTPS deployment and verification pending |
 | NFR-04 | No high or critical OWASP Top 10 findings at release | Not verified — security assessment pending |
 | NFR-05 | Limited personal data and five-year transaction retention | Partial — retention/privacy controls pending |
 | NFR-06 | WCAG 2.1 AA | Not verified — accessibility audit pending |
@@ -46,8 +48,8 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 
 ### Remaining work (priority order)
 
-- [ ] **P0 — Identity:** integrate an OpenID Connect test provider (e.g. Keycloak), validate tokens server-side, and remove trust in the caller-supplied `X-User-Email` header. See [Backend/main.py](Backend/main.py).
-- [ ] **P0 — Wallet:** disable signup self-funding by default; allow funding only through the cashier workflow. See [Backend/accounts.py](Backend/accounts.py).
+- [ ] **P0 — Identity:** run and record real Keycloak login acceptance tests for the new OIDC implementation. See [Identity/README.md](Identity/README.md).
+- [ ] **P0 — Wallet:** verify removal of public signup and cashier-only funding in the OIDC branch.
 - [ ] **P0 — Database integrity:** use PostgreSQL for integration testing; fix inconsistent item/wallet/order lock ordering across ordering, cancellation, withdrawal and expiry refunds; test deadlock handling and ledger reconciliation.
 - [ ] **P0 — Concurrency evidence:** separately test the last slot place, last stock unit, simultaneous spending from the same wallet, and competing state transitions on PostgreSQL. Assert expected success/conflict responses and no unexpected server errors.
 - [ ] **P1 — Business rules:** validate working days, clarify the 1–5 items rule with the TA and enforce the agreed interpretation; test exact time boundaries, prevent late pickup, and confirm the extra placed/preparing timeout-refund policy with the TA.
