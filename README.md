@@ -1,7 +1,73 @@
 # PM_CSP27
 CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 
-Contents: 1 Run locally | 2 Project in 5 lines | 3 Architecture and file map | 4 Business rules and where they live | 5 Walkthrough of place_order | 6 Concepts you must be able to explain | 7 Order life cycle | 8 Accounts and roles | 9 REST API | 10 Tests | 11 Front end | 12 Gaps vs the brief (be honest in the exam) | 13 Likely exam questions | 14 Presentation outline | 15 Sources to study | 16 Diagrams (PMP 5 and 6; legacy) | 17 CafeQuick — Architecture Diagrams and ADRs
+## Code Status
+
+**Last reviewed:** 2026-12-03 (main branch, static code review against CSP_27 Brief, pp. 14–23).  
+**Overall:** Working academic prototype; not yet a verified release-ready MVP.
+
+### Functional requirements
+
+| ID | Feature | Status |
+|---|---|---|
+| FR-01 | Sign-in and role-based access | Partial — roles implemented; OIDC and token validation missing |
+| FR-02 | Menu, prices and stock | Implemented |
+| FR-03 | Ordering and pickup slots | Partial — slot capacity and lead time implemented; working-day validation and total quantity limit need review |
+| FR-04 | Wallet payment | Implemented — integer fils and transaction ledger; PostgreSQL concurrency unverified |
+| FR-05 | Cancellation and refund | Implemented — concurrency and lock ordering need verification |
+| FR-06 | Kitchen queue and ready notification | Partial — queue and state changes implemented; notification is a log stub |
+| FR-07 | Four-digit pickup code | Implemented — attempt limiting and expiry boundary need review |
+| FR-08 | Uncollected orders | Implemented — exact cutoff and scheduler behavior need boundary tests |
+| FR-09 | Strikes and seven-day block | Implemented — concurrent block enforcement needs verification |
+| FR-10 | Stock reservation and restoration | Implemented — PostgreSQL concurrency unverified |
+| FR-11 | Daily manager report | Implemented |
+| FR-12 | Item withdrawal and refunds | Implemented — lock ordering needs verification |
+| FR-13 | Cashier wallet top-up | Partial — cashier endpoint exists; self-funding at signup must be disabled |
+| FR-14 | Dietary and allergen tags | Implemented |
+| FR-15 | Loyalty points | Deferred — Could requirement, outside MVP scope |
+| FR-16 | Audit log | Implemented |
+
+“Implemented” means present in source code, not independently verified against every acceptance criterion.
+
+### Non-functional requirements
+
+| ID | Target | Status |
+|---|---|---|
+| NFR-01 | 95% of menu/order requests under 1 s with 500 concurrent users | Not verified — load test pending |
+| NFR-02 | 99.5% availability during specified working hours | Not verified — monitoring evidence pending |
+| NFR-03 | HTTPS, OIDC-only sign-in, endpoint RBAC | Partial — role checks exist; trusted authentication and HTTPS missing |
+| NFR-04 | No high or critical OWASP Top 10 findings at release | Not verified — security assessment pending |
+| NFR-05 | Limited personal data and five-year transaction retention | Partial — retention/privacy controls pending |
+| NFR-06 | WCAG 2.1 AA | Not verified — accessibility audit pending |
+| NFR-07 | Chrome, Firefox, Safari, Edge and 360 px mobile | Not verified — compatibility tests pending |
+| NFR-08 | At least 70% backend statement coverage | Reported met — 98% in the documented local run |
+| NFR-09 | Hourly backups during opening hours; tested restore | Pending |
+| NFR-10 | One-command or one-pipeline deployment | Pending |
+
+### Remaining work (priority order)
+
+- [ ] **P0 — Identity:** integrate an OpenID Connect test provider (e.g. Keycloak), validate tokens server-side, and remove trust in the caller-supplied `X-User-Email` header. See [Backend/main.py](Backend/main.py).
+- [ ] **P0 — Wallet:** disable signup self-funding by default; allow funding only through the cashier workflow. See [Backend/accounts.py](Backend/accounts.py).
+- [ ] **P0 — Database integrity:** use PostgreSQL for integration testing; fix inconsistent item/wallet/order lock ordering across ordering, cancellation, withdrawal and expiry refunds; test deadlock handling and ledger reconciliation.
+- [ ] **P0 — Concurrency evidence:** separately test the last slot place, last stock unit, simultaneous spending from the same wallet, and competing state transitions on PostgreSQL. Assert expected success/conflict responses and no unexpected server errors.
+- [ ] **P1 — Business rules:** validate working days, clarify the 1–5 items rule with the TA and enforce the agreed interpretation; test exact time boundaries, prevent late pickup, and confirm the extra placed/preparing timeout-refund policy with the TA.
+- [ ] **P1 — Ready notifications:** deliver a customer-facing ready notice with access to the pickup code; add delivery tests.
+- [ ] **P1 — Security:** limit incorrect pickup-code attempts, enable HTTPS, complete the OWASP checklist, and verify role separation and privacy/retention controls.
+- [ ] **P1 — Configuration:** version slot length/capacity, lead and cancellation times, grace period, strike thresholds and menu configuration (PMP 14); avoid duplicated rule constants in frontend/backend.
+- [ ] **P1 — Performance:** run a 500-concurrent-user peak-load test; record p95, error rate and results of any optimization. Run the usability test with at least five participants (ordering under one minute), and retain accessibility/browser evidence.
+- [ ] **P1 — Deployment and operations:** provide reproducible one-command/pipeline deployment to a test server, hourly backup and tested restore, monitoring, rollback and pilot evidence.
+- [ ] **P2 — Evidence and documentation:** rerun tests after changes; update requirements traceability, diagrams/ADRs, test report and defect log, and record AI use in the required appendix. Review actual PMP and sprint evidence separately.
+
+### Verification baseline
+
+- Last documented test run: **2026-11-20 — 46 passed, 0 failed; 98% backend statement coverage** (SQLite).
+- Existing concurrency test uses 30 customers in a single-process SQLite setup; it is not PostgreSQL or 500-user performance evidence.
+- This review inspected source and existing test documentation; it did not independently execute the application or test suite.
+- Update this section after each requested push review: compare changed code against the brief, revise requirement statuses and checklist, and record the latest verified test results/date. Do not mark planned or untested capabilities as verified.
+
+---
+
+Contents: [Code Status](#code-status) | 1 Run locally | 2 Project in 5 lines | 3 Architecture and file map | 4 Business rules and where they live | 5 Walkthrough of place_order | 6 Concepts you must be able to explain | 7 Order life cycle | 8 Accounts and roles | 9 REST API | 10 Tests | 11 Front end | 12 Gaps vs the brief (be honest in the exam) | 13 Likely exam questions | 14 Presentation outline | 15 Sources to study | 16 Diagrams (PMP 5 and 6; legacy) | 17 CafeQuick — Architecture Diagrams and ADRs
 
 ---
 
