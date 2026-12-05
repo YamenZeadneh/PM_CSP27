@@ -17,26 +17,16 @@
       <span id="roleInfo" class="chip"></span>
       <button id="signOut" type="button" class="ghost light">Sign out</button>
     </span>
-    <details class="dev">
-      <summary>Connection</summary>
-      <label>API base URL
-        <input id="apiUrl" type="text" value="http://127.0.0.1:8000">
-      </label>
-    </details>
+
   </header>
 
   <!-- ===== Sign-in (shown until the user signs in) ===== -->
   <section id="auth" class="auth">
-      <!-- Simulated SSO: the e-mail is sent as the X-User-Email header (see current_user in main.py).
-           No password exists in this system (NFR-03); the real one uses university single sign-on. -->
-      <form id="inForm" class="card">
-        <h2>Staff sign-in</h2>
-        <label>University e-mail
-          <input id="email" type="text" list="seedUsers" autocomplete="username" required>
-          <datalist id="seedUsers"></datalist>
-        </label>
-        <button type="submit" class="wide">Sign in</button>
-      </form>
+    <form id="inForm" class="card">
+      <h2>Staff sign-in</h2>
+      <p class="hint">Use your simulated university account. Authentication is handled by the university identity provider.</p>
+      <button type="submit" class="wide">Sign in with university SSO</button>
+    </form>
     <p class="hint">Ordering food? <a href="index.html">Customer page</a></p>
   </section>
 
@@ -66,7 +56,7 @@
       <div class="card">
         <h2>Top up a wallet</h2>
         <label>Customer e-mail
-          <input id="topEmail" type="text" list="seedUsers">
+          <input id="topEmail" type="text">
         </label>
         <label>Amount in fils (1 JD = 1000 fils)
           <input id="topAmount" type="number" min="1" inputmode="numeric">

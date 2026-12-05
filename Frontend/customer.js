@@ -3,17 +3,19 @@
 // Screen 1: slots, menu, cart
 // ======================================================================================
 async function loadSlots() {
-  const r = await api("GET", "/slots");
+  const day = slotInput.value.slice(0, 10);
+  const r = await api("GET", "/slots" + (day ? "?day=" + encodeURIComponent(day) : ""));
+  if (day !== slotInput.value.slice(0, 10)) return;
   if (!r.ok) return;
   // Each slot is a button with a fill bar = how full it is (20 orders max, FR-03)
   $("slotBox").innerHTML = r.data.map((s) => {
-    const pct = Math.round((s.taken / 20) * 100);
+    const pct = Math.round((s.taken / s.capacity) * 100);
     return `<button type="button" class="slot" data-action="pick-slot" data-id="${esc(s.slot_start)}"
         aria-pressed="false" ${s.bookable ? "" : "disabled"}
         aria-label="${hhmm(s.slot_start)}, ${s.bookable ? s.remaining + " places left" : "not available"}">
         <b>${hhmm(s.slot_start)}</b><small>${s.bookable ? s.remaining + " left" : "closed"}</small>
         <i class="fill"><u style="width:${pct}%"></u></i></button>`;
-  }).join("");
+  }).join("") || empty("No pickup slots on this day. Choose a working day.");
   markSlot();
 }
 // Highlight the slot button that matches the selected time
@@ -25,6 +27,7 @@ function markSlot() {
   });
 }
 slotInput.addEventListener("input", markSlot);
+slotInput.addEventListener("change", loadSlots);
 
 async function loadMenu() {
   const r = await api("GET", "/menu");
@@ -47,6 +50,7 @@ $("refreshMenu").onclick = () => { loadMenu(); loadSlots(); };
 // Adding an item that is already in the cart raises its quantity (max 5 per line,
 // DB CHECK qty_1_to_5) instead of a new row.
 function addLine(itemId = "", qty = 1) {
+  if (cartQuantity() + qty > MAX_ITEMS) { toast("An order can contain at most 5 items total.", false); return; }
   const same = [...linesDiv.children].find((r) => r.querySelector(".item").value === String(itemId));
   if (itemId !== "" && same) {
     const q = same.querySelector(".qty");
@@ -54,7 +58,7 @@ function addLine(itemId = "", qty = 1) {
     renderCart();
     return;
   }
-  if (linesDiv.children.length >= MAX_LINES) { toast("An order can hold at most 5 different items.", false); return; }
+  if (linesDiv.children.length >= MAX_ITEMS) { toast("An order can hold at most 5 items.", false); return; }
   const name = menuCache[itemId] ? menuCache[itemId].name : "Item " + itemId;
   const row = document.createElement("div");
   row.className = "line";
@@ -69,7 +73,10 @@ function addLine(itemId = "", qty = 1) {
     <button type="button" class="remove" aria-label="Remove ${esc(name)}">&times;</button>`;
   const q = row.querySelector(".qty");
   row.querySelector(".dec").onclick = () => { q.value = Math.max(1, Number(q.value) - 1); renderCart(); };
-  row.querySelector(".inc").onclick = () => { q.value = Math.min(5, Number(q.value) + 1); renderCart(); };
+  row.querySelector(".inc").onclick = () => {
+    if (cartQuantity() >= MAX_ITEMS) { toast("An order can contain at most 5 items total.", false); return; }
+    q.value = Math.min(MAX_ITEMS, Number(q.value) + 1); renderCart();
+  };
   q.oninput = renderCart;
   row.querySelector(".remove").onclick = () => { row.remove(); renderCart(); };
   linesDiv.appendChild(row);
@@ -77,12 +84,16 @@ function addLine(itemId = "", qty = 1) {
 }
 
 // recompute total, enable/disable the order button, update the badges on the menu cards
+function cartQuantity() {
+  return [...linesDiv.children].reduce((n, row) => n + (Number(row.querySelector(".qty").value) || 0), 0);
+}
 function renderCart() {
-  let total = 0, count = 0;
+  let total = 0, count = 0, invalid = false;
   const inCart = {};
   [...linesDiv.children].forEach((row) => {
     const id = row.querySelector(".item").value;
     const q = Number(row.querySelector(".qty").value) || 0;
+    if (!Number.isInteger(q) || q < 1 || q > MAX_ITEMS || !menuCache[id] || q > menuCache[id].stock) invalid = true;
     if (menuCache[id]) total += menuCache[id].price * q;
     count += q;
     inCart[id] = q;
@@ -94,7 +105,8 @@ function renderCart() {
   $("empty").hidden = !none;
   const short = !!me && total > me.balance;   // the wallet cannot cover this order
   $("short").hidden = !short;
-  $("send").disabled = none || short || isBlocked();   // CHANGED: a blocked customer cannot press Place order (FR-09)
+  $("cartLimit").hidden = count <= MAX_ITEMS && !invalid;
+  $("send").disabled = none || short || isBlocked() || count > MAX_ITEMS || invalid;   // CHANGED: a blocked customer cannot press Place order (FR-09)
   document.querySelectorAll("[data-count]").forEach((s) => {
     s.textContent = inCart[s.dataset.count] ? "(" + inCart[s.dataset.count] + ")" : "";
   });
@@ -104,6 +116,9 @@ function renderCart() {
 function defaultSlot() {
   const d = new Date(Date.now() + 30 * 60 * 1000);
   d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+  if (d.getHours() < 8) d.setHours(8, 0, 0, 0);
+  if (d.getHours() >= 15) { d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); }
+  while ([5, 6].includes(d.getDay())) { d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); }
   // datetime-local wants local time "YYYY-MM-DDTHH:mm" (not UTC), so shift by the offset
   const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 16);
@@ -130,6 +145,15 @@ document.getElementById("send").onclick = async () => {
 // ======================================================================================
 // Screen 2: my orders (FR-05 cancel, FR-06 pickup code)
 // ======================================================================================
+// FR-06: persistent customer-facing notice derived from committed ready orders.
+async function loadReadyNotices() {
+  const r = await api("GET", "/notifications/ready", null, {quiet: true});
+  if (!r.ok) return;
+  const box = $("readyNotice");
+  const message = r.data.map(o => "Order #" + o.order_id + " is ready. Pickup code: " + o.pickup_code + ".").join(" ");
+  if (box.textContent !== message) box.textContent = message;
+  box.hidden = !message;
+}
 const STEPS = ["placed", "preparing", "ready", "collected"];
 async function loadMine() {
   const r = await api("GET", "/orders/mine");
@@ -170,20 +194,3 @@ async function loadWallet() {
 $("refreshWallet").onclick = loadWallet;
 
 // ======================================================================================
-// create an account. The customer chooses the opening wallet balance in JD;
-// the page converts it to fils (integer money, constraint in 29.3.5).
-// ======================================================================================
-$("showIn").onclick = () => { $("inForm").hidden = false; $("upForm").hidden = true; };
-$("showUp").onclick = () => { $("inForm").hidden = true; $("upForm").hidden = false; };
-document.querySelectorAll("[data-amt]").forEach((b) => (b.onclick = () => { $("suBalance").value = b.dataset.amt; }));
-
-$("upForm").onsubmit = async (e) => {
-  e.preventDefault();
-  const amount = parseFloat($("suBalance").value || "0");
-  if (!(amount >= 0)) { toast("Choose a starting balance of 0 JD or more.", false); return; }
-  const email = $("suEmail").value.trim().toLowerCase();
-  const r = await api("POST", "/signup",
-    { name: $("suName").value, email: email, initial_balance: Math.round(amount * 1000) },
-    { ok: (d) => "Account created. Opening balance " + jd(d.balance) + "." });
-  if (r.ok) signIn(email); // go straight into the app
-};

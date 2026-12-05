@@ -1,0 +1,398 @@
+{
+  "realm": "cafequick",
+  "enabled": true,
+  "registrationAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "loginWithEmailAllowed": true,
+  "editUsernameAllowed": false,
+  "verifyEmail": false,
+  "sslRequired": "external",
+  "clients": [
+    {
+      "clientId": "cafequick",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "http://localhost:8000/auth/callback",
+        "http://127.0.0.1:8000/auth/callback"
+      ],
+      "webOrigins": [],
+      "defaultClientScopes": [
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "acr"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "student1@uni.edu",
+      "email": "student1@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "1",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student2@uni.edu",
+      "email": "student2@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "2",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student3@uni.edu",
+      "email": "student3@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "3",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student4@uni.edu",
+      "email": "student4@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "4",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student5@uni.edu",
+      "email": "student5@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "5",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student6@uni.edu",
+      "email": "student6@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "6",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student7@uni.edu",
+      "email": "student7@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "7",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student8@uni.edu",
+      "email": "student8@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "8",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student9@uni.edu",
+      "email": "student9@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "9",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student10@uni.edu",
+      "email": "student10@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "10",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student11@uni.edu",
+      "email": "student11@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "11",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student12@uni.edu",
+      "email": "student12@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "12",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student13@uni.edu",
+      "email": "student13@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "13",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student14@uni.edu",
+      "email": "student14@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "14",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student15@uni.edu",
+      "email": "student15@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "15",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student16@uni.edu",
+      "email": "student16@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "16",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student17@uni.edu",
+      "email": "student17@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "17",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student18@uni.edu",
+      "email": "student18@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "18",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student19@uni.edu",
+      "email": "student19@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "19",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "student20@uni.edu",
+      "email": "student20@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Student",
+      "lastName": "20",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "kitchen@uni.edu",
+      "email": "kitchen@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Kitchen",
+      "lastName": "User",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "cashier@uni.edu",
+      "email": "cashier@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Cashier",
+      "lastName": "User",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "manager@uni.edu",
+      "email": "manager@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Manager",
+      "lastName": "User",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "admin@uni.edu",
+      "email": "admin@uni.edu",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Admin",
+      "lastName": "User",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "CafeQuick-Demo-Only-2026!",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

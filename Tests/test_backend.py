@@ -410,7 +410,8 @@ def test_concurrent_orders_keep_invariants(engine):
     with Session(engine) as s:
         orders = s.query(Order).count()
         stock = s.get(MenuItem, item).stock
-    assert orders == ok and 1 <= ok <= 20                           # slot never overfilled
+    assert sorted(results) == [201] * 20 + [409] * 10
+    assert orders == ok == 20                           # slot never overfilled
     assert stock == 25 - ok and stock >= 0                          # stock matches accepted orders
     for uid in users:
         bal, ledger = balance_and_ledger(engine, uid)
@@ -473,3 +474,91 @@ def test_me_returns_strikes_30d(engine, client):
         s.add(Strike(user_id=uid, order_id=oid, time=datetime.now()))
         s.commit()
     assert client.get("/me", headers=H("c@uni.edu")).json()["strikes_30d"] == 1
+
+# FR completion regressions
+def test_fr03_total_quantity_duplicate_and_closed_day(engine, client):
+    make_user(engine, "c@uni.edu", balance=20000)
+    a, b = make_item(engine), make_item(engine)
+    h = H("c@uni.edu")
+    for body in (order_body(slot(10), (a, 3), (b, 3)),
+                 order_body(slot(10), (a, 1), (a, 1)),
+                 order_body(slot(10, day_offset=4), (a, 1)),
+                 order_body(slot(10).replace(microsecond=1), (a, 1))):
+        assert client.post("/orders", json=body, headers=h).status_code == 422
+    assert client.get("/slots?day=2026-11-13", headers=h).json() == []
+    assert client.post("/orders", json=order_body(slot(10), (a, 3), (b, 2)), headers=h).status_code == 201
+
+
+def test_fr06_ready_notice_is_private_and_persistent(engine, client):
+    make_user(engine, "c@uni.edu", balance=5000)
+    make_user(engine, "other@uni.edu")
+    make_user(engine, "k@uni.edu", Role.kitchen)
+    make_user(engine, "cash@uni.edu", Role.cashier)
+    item = make_item(engine)
+    oid = _place(client, "c@uni.edu", item)
+    url = "/notifications/ready"
+    assert client.get(url, headers=H("c@uni.edu")).json() == []
+    assert client.post(f"/orders/{oid}/preparing", headers=H("k@uni.edu")).status_code == 200
+    assert client.post(f"/orders/{oid}/ready", headers=H("k@uni.edu")).status_code == 200
+    notice = client.get(url, headers=H("c@uni.edu")).json()
+    assert len(notice) == 1 and notice[0]["order_id"] == oid
+    assert len(notice[0]["pickup_code"]) == 4
+    assert client.get(url, headers=H("c@uni.edu")).json() == notice
+    assert client.get(url, headers=H("other@uni.edu")).json() == []
+    assert client.get(url, headers=H("k@uni.edu")).status_code == 403
+    assert client.post(f"/orders/{oid}/pickup", json={"code": notice[0]["pickup_code"]}, headers=H("cash@uni.edu")).status_code == 200
+    assert client.get(url, headers=H("c@uni.edu")).json() == []
+
+
+def test_fr07_rate_limit_and_exact_expiry(engine, client):
+    uid = make_user(engine, "c@uni.edu")
+    make_user(engine, "cash@uni.edu", Role.cashier)
+    item = make_item(engine)
+    oid = add_order(engine, uid, slot(10), OrderState.ready, [(item, 1, 1000)])
+    url = f"/orders/{oid}/pickup"
+    h = H("cash@uni.edu")
+    CLOCK["now"] = slot(10)
+    for _ in range(5):
+        assert client.post(url, json={"code": "0000"}, headers=h).status_code == 403
+    assert client.post(url, json={"code": "1234"}, headers=h).status_code == 429
+    CLOCK["now"] = slot(10, 5)
+    assert client.post(url, json={"code": "1234"}, headers=h).status_code == 200
+    expired = add_order(engine, uid, slot(10, 15), OrderState.ready, [(item, 1, 1000)])
+    CLOCK["now"] = slot(10, 50)
+    assert client.post(f"/orders/{expired}/pickup", json={"code": "1234"}, headers=h).status_code == 409
+    assert client.get("/notifications/ready", headers=H("c@uni.edu")).json() == []
+    assert main.mark_uncollected_orders() == 1
+    assert main.mark_uncollected_orders() == 0
+    assert get_row(engine, Order, expired).state == OrderState.uncollected
+
+
+def test_fr13_staff_wallet_cannot_be_funded(engine, client):
+    make_user(engine, "cash@uni.edu", Role.cashier)
+    make_user(engine, "k@uni.edu", Role.kitchen)
+    assert client.post("/wallet/topup", json={"customer_email": "k@uni.edu", "amount": 1000},
+                       headers=H("cash@uni.edu")).status_code == 404
+
+
+@pytest.mark.parametrize("scarce", ["stock", "wallet"])
+def test_fr04_fr10_concurrent_last_resource(engine, scarce):
+    from concurrent.futures import ThreadPoolExecutor
+    a = make_user(engine, "a@uni.edu", balance=1000)
+    b = make_user(engine, "b@uni.edu", balance=1000)
+    item = make_item(engine, price=1000, stock=1 if scarce == "stock" else 2)
+    emails = ["a@uni.edu", "b@uni.edu" if scarce == "stock" else "a@uni.edu"]
+    barrier = threading.Barrier(2)
+    # No context-managed TestClient: avoid starting scheduler lifespan in threads.
+    def request(n):
+        barrier.wait(timeout=10)
+        c = TestClient(main.app, raise_server_exceptions=False)
+        try:
+            return c.post("/orders", json=order_body(slot(10, n * 15), (item, 1)), headers=H(emails[n])).status_code
+        finally:
+            c.close()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        codes = sorted(pool.map(request, range(2)))
+    assert codes == ([201, 409] if scarce == "stock" else [201, 402])
+    assert get_row(engine, MenuItem, item).stock == (0 if scarce == "stock" else 1)
+    for uid in (a, b):
+        bal, ledger = balance_and_ledger(engine, uid)
+        assert bal == ledger and bal >= 0

@@ -10,6 +10,11 @@ What this file does:
      frozen clock the tests would pass or fail depending on the time of day you run them.
 """
 import sys
+import os
+import json
+import time
+from base64 import b64encode
+from itsdangerous import TimestampSigner
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -21,6 +26,11 @@ from sqlmodel import Session, SQLModel, create_engine
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "Database"))
+
+os.environ["SESSION_SECRET"] = "test-only-session-secret-not-for-deployment"
+os.environ["CAFEQUICK_LOCAL_HTTP"] = "1"
+os.environ["PUBLIC_BASE_URL"] = "http://localhost:8000"
+os.environ["OIDC_ISSUER"] = "http://localhost:8080/realms/cafequick"
 
 from Backend import main                                   # the app under test
 from cafequick_db import (User, Wallet, WalletTransaction, MenuItem, Order, OrderLine,
@@ -125,5 +135,7 @@ def order_body(slot_start, *lines):
 
 
 def H(email):
-    """Header that main.current_user() reads (simulated SSO)."""
-    return {"X-User-Email": email}
+    """Signed test session; business-rule tests do not need a running identity provider."""
+    payload = b64encode(json.dumps({"email": email, "expires": int(time.time()) + 1800}).encode())
+    cookie = TimestampSigner(os.environ["SESSION_SECRET"]).sign(payload).decode()
+    return {"Cookie": "cq_session=" + cookie, "X-CafeQuick-Request": "1"}
