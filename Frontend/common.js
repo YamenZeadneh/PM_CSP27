@@ -9,7 +9,7 @@ const linesDiv = document.getElementById("lines");
 const statusDiv = document.getElementById("status");
 const output = document.getElementById("output");
 
-const MAX_LINES = 5; // same limit as OrderIn.lines in main.py
+const MAX_ITEMS = 5; // maximum total quantity, enforced by the server
 const PAGE = document.body.dataset.page; // "customer" or "staff" (set on <body> of each page)
 
 // ======================================================================================
@@ -114,6 +114,7 @@ async function restoreSession() {
   $("auth").hidden = true; $("app").hidden = false; $("who").hidden = false;
   renderHeader();
   buildTabs();
+  if (isCustomer) loadReadyNotices();
 }
 async function signOut() {
   const r = await api("POST", "/auth/logout");
@@ -160,7 +161,11 @@ $("tabs").addEventListener("click", (e) => {
 // Customer "My orders" and the kitchen queue refresh themselves every 15 s
 setInterval(() => {
   if (document.hidden || !me) return;
-  if (activeTab === "mine") { loadMine(); refreshMe(); }
+  if (me.role === "customer") {
+    loadReadyNotices();
+    refreshMe();
+    if (activeTab === "mine") loadMine();
+  }
   if (activeTab === "kitchen") loadQueue();
 }, 15000);
 
