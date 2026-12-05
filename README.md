@@ -6,7 +6,7 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 ## Code Status
 
 **Reviewed:** 2026-12-05 — feature branch; not merged into main.  
-**Scope:** Required MVP FR-01–FR-14 and FR-16 have source implementations. FR-15 (loyalty) is explicitly outside MVP. Acceptance is pending until the new tests and live browser flows pass.
+**Scope:** Required MVP FR-01–FR-14 and FR-16 have source implementations. FR-15 (loyalty) is explicitly outside MVP. Automated regression tests passed; live browser acceptance remains pending.
 
 | FR | Implementation status |
 |---|---|
@@ -27,7 +27,7 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 | 15 | Deferred — Could, outside MVP |
 | 16 | Admin audit log including failed pickup attempts |
 
-**Testing:** Previous branch CI (2026-12-03) reported 51 passed, 94% coverage. It predates the FR completion commits; do not treat it as evidence for the new revision. Run the new suite and live Keycloak tests using [FR acceptance guide](Tests/FR_ACCEPTANCE.md). PostgreSQL correctness and peak performance remain unverified.
+**Testing:** [GitHub Actions run 47488131813](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47488131813), 2026-12-05, code/test commit [`51ba818`](https://github.com/YamenZeadneh/PM_CSP27/commit/51ba8189c425898347cd330178a34d64e84659cc): **57 passed, 0 failed, 94% backend statement coverage, 99 warnings** (SQLite, mocked OIDC; 6.66 s). Run live Keycloak and browser acceptance using [FR acceptance guide](Tests/FR_ACCEPTANCE.md). PostgreSQL correctness and peak performance remain unverified.
 
 **Decisions requiring TA confirmation:** five total units (not five different products); Sunday–Thursday default working days (configurable via CAFEQUICK_WORKING_DAYS, Python weekday numbers); in-app ready notification rather than browser push/email; existing refund of expired placed/preparing orders; pickup attempt throttling. The coarse shared write lock on PostgreSQL deliberately favors correctness over concurrency; measure throughput before release. SQLite lock is single-process only.
 
