@@ -88,7 +88,8 @@ def install_auth(app, get_db):
             raise RuntimeError("HTTPS required except explicit loopback development")
     app.add_middleware(
         SessionMiddleware, secret_key=SESSION_SECRET, session_cookie="cq_session",
-        max_age=SESSION_SECONDS, same_site="lax", https_only=not LOCAL_HTTP,
+        max_age=SESSION_SECONDS, same_site="lax",
+        https_only=urlsplit(PUBLIC_BASE_URL).scheme == "https",
     )
 
     @app.get("/auth/login")

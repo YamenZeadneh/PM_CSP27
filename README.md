@@ -1,4 +1,4 @@
-> **FR-01 branch update:** See [Identity/README.md](Identity/README.md) for current startup, identity design, acceptance tests and limitations. The email-header login, public signup and separate frontend server described in older sections below are superseded. Actual end-to-end and automated test results are pending.
+> **Feature branch setup:** Use [Identity setup](Identity/README.md) and the [FR acceptance guide](Tests/FR_ACCEPTANCE.md). Older setup examples and architecture diagrams below describe earlier versions of the prototype.
 
 # PM_CSP27
 CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
@@ -6,11 +6,11 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 ## Code Status
 
 **Reviewed:** 2026-12-05 — feature branch; not merged into main.  
-**Scope:** Required MVP FR-01–FR-14 and FR-16 have source implementations. FR-15 (loyalty) is explicitly outside MVP. Automated regression tests passed; live browser acceptance remains pending.
+**Scope:** Required MVP FR-01–FR-14 and FR-16 have source implementations. FR-15 (loyalty) is explicitly outside MVP. SQLite, PostgreSQL and live Keycloak/Edge checks passed. The local performance benchmark missed the course target.
 
 | FR | Implementation status |
 |---|---|
-| 01 | Keycloak OIDC, signed session, database roles; live provider test pending |
+| 01 | Keycloak OIDC, signed session, database roles; live Keycloak verified for all five roles |
 | 02 | Menu, pricing, stock and availability |
 | 03 | 1–5 total units, unique item lines, 15-minute grid, working days, 20-minute lead, 20 orders/slot and one active order/customer/slot |
 | 04 | Integer-fils debit and ledger in atomic transaction |
@@ -27,11 +27,11 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 | 15 | Deferred — Could, outside MVP |
 | 16 | Admin audit log including failed pickup attempts |
 
-**Testing:** [GitHub Actions run 47488131813](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47488131813), 2026-12-05, code/test commit [`51ba818`](https://github.com/YamenZeadneh/PM_CSP27/commit/51ba8189c425898347cd330178a34d64e84659cc): **57 passed, 0 failed, 94% backend statement coverage, 99 warnings** (SQLite, mocked OIDC; 6.66 s). Run live Keycloak and browser acceptance using [FR acceptance guide](Tests/FR_ACCEPTANCE.md). PostgreSQL correctness and peak performance remain unverified.
+**Testing (2026-12-05):** 58 passed and 94% backend statement coverage on both SQLite and PostgreSQL 17.6. Live Keycloak 26.8.2 login passed in Edge for all five roles, including first-login wallet creation and repeat login. See the [acceptance evidence](Tests/ACCEPTANCE_EVIDENCE.md) for scope, browser checks, performance and hosting.
 
 **Decisions requiring TA confirmation:** five total units (not five different products); Sunday–Thursday default working days (configurable via CAFEQUICK_WORKING_DAYS, Python weekday numbers); in-app ready notification rather than browser push/email; existing refund of expired placed/preparing orders; pickup attempt throttling. The coarse shared write lock on PostgreSQL deliberately favors correctness over concurrency; measure throughput before release. SQLite lock is single-process only.
 
-**Remaining NFR work:** live OIDC and HTTPS, 500-user load test, PostgreSQL integration/concurrency tests, availability evidence, OWASP review, privacy/retention, WCAG and browser tests, backup/restore, full deployment pipeline, usability study and updated evidence/ADRs/PMP. Re-run coverage after these changes.
+**Remaining NFR work:** Peak throughput, hosted HTTPS and availability, full OWASP review, privacy and retention, WCAG and browser matrix, scheduled backups and restore drill, a deployment pipeline, and usability evidence.
 
 ---
 
@@ -45,7 +45,7 @@ Contents: [Code Status](#code-status) | 1 Run locally | 2 Project in 5 lines | 3
 
 تم إنجاز النسخة الحالية من **CafeQuick**، وتشمل واجهة الزبون والموظفين، والـ API، وإدارة الطلبات والمخزون والمحفظة، وأدوار المستخدمين، وتقارير الإدارة وسجل التدقيق، بالإضافة إلى الاختبارات والتوثيق. نتائج آخر تشغيل للاختبارات موضحة أدناه.
 
-**ملاحظة مهمة:** اكتمال النسخة الأكاديمية لا يعني جاهزيتها للنشر التجاري أو الإنتاجي. القيود والتكاملات غير المنجزة موثقة بالتفصيل في القسم **12. Known limitations and gaps vs the brief**، وأهمها أن تسجيل الدخول تجريبي وليس OIDC فعلياً، وأن اختبار التزامن على PostgreSQL لم يُنفذ بعد.
+**ملاحظة:** راجع قسم Code Status في بداية الملف لنتائج فرع OIDC الحالية، ودليل Identity لتشغيله.
 
 ### 1.1 المتطلبات
 
@@ -335,13 +335,13 @@ Objective 3 ("simulated week") is proven by the job tests and the admin "run job
 These are limitations of the current prototype. A passing test suite does not mean these operational or integration requirements are complete.
 
 ### Security and identity
-- **Authentication is simulated, not secure SSO:** the API trusts the caller-supplied `X-User-Email` header. A client can forge it. University OpenID Connect (OIDC), token validation and server-side identity derivation are not implemented. Do not expose this prototype to untrusted users.
+- **Authentication:** Live Keycloak simulates campus identity. Integration with the university provider and hosted HTTPS remain open.
 - **Transport security is not configured:** local development uses HTTP. TLS/reverse-proxy configuration is still required for a real deployment.
 - **Security assurance is incomplete:** no documented OWASP Top 10 assessment or penetration test has been completed (NFR-04).
 
 ### Database and concurrency
 - SQLite ignores `SELECT ... FOR UPDATE`. The development/test implementation now serializes SQLite order-placement transactions with a process-local lock. This protects the current single-process test setup only; it is not a distributed or multi-worker lock.
-- PostgreSQL uses a transaction-scoped advisory lock for slot capacity, but the concurrency suite has **not yet been run against PostgreSQL**. PostgreSQL behavior for slot capacity, stock reservation and wallet debit remains unverified.
+- PostgreSQL uses a shared transaction-scoped advisory lock for business writes. The PostgreSQL regression suite passed, including slot, stock and wallet concurrency checks. The local 500-request load benchmark missed the latency target.
 - SQLite is the default local/test database. PostgreSQL is the intended pilot database; production migration, backup and restore procedures still need verification.
 - The slot capacity (20) is duplicated in backend and frontend code and should eventually be moved to shared configuration/API data.
 

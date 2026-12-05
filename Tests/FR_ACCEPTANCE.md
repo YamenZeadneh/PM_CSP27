@@ -35,7 +35,7 @@ python -m pytest Tests/test_backend.py -v
 python -m pytest Tests/test_backend.py -k "fr03 or fr06 or fr07 or fr13 or concurrent" -v
 ```
 
-The suite creates disposable SQLite databases and freezes business time. OIDC tests mock the provider exchange; passing them does not establish live Keycloak interoperability. Expect no failed tests and at least 70% backend statement coverage. Record the actual output, date and commit in the report.
+The suite freezes business time and creates disposable SQLite databases by default. For PostgreSQL, install `psycopg[binary]` and set `CAFEQUICK_TEST_POSTGRES_URL` to a disposable PostgreSQL database using a `postgresql+psycopg://` URL. The database role needs schema creation rights. Each test creates and removes a uniquely named schema. OIDC tests mock the provider exchange; passing them does not establish live Keycloak interoperability. Expect no failed tests and at least 70% backend statement coverage. Record the actual output, date and commit in the report.
 
 ## 3. Manual functional acceptance
 
@@ -58,7 +58,7 @@ The suite creates disposable SQLite databases and freezes business time. OIDC te
 | FR-15 | Not applicable to MVP. | Loyalty points deferred according to scope. |
 | FR-16 | Admin checks audit after ordering, cancellation, top-up, kitchen changes, pickup and scheduled job. | Appropriate actor/action records; system actor for automatic job; non-admin access rejected. |
 
-Use the tests, rather than changing the real machine clock, for time boundaries and simulated strikes. Capture screenshots for live OIDC and UI flows and actual terminal results for automated tests. These acceptance checks do not replace PostgreSQL concurrency, 500-user performance, accessibility, security and deployment verification.
+Use the tests, rather than changing the real machine clock, for time boundaries and simulated strikes. Capture screenshots for live OIDC and UI flows and actual terminal results for automated tests. See [acceptance evidence](ACCEPTANCE_EVIDENCE.md) for measured results and open release checks.
 
 ## 4. Open decisions and limitations
 
@@ -66,4 +66,4 @@ Use the tests, rather than changing the real machine clock, for time boundaries 
 - Ready notification is an in-app notice (no email/browser push when closed); confirm channel with sponsor.
 - Existing stuck placed/preparing timeout refund rule requires sponsor approval.
 - Coarse business-write serialization reduces deadlock risk but needs PostgreSQL and peak-load testing.
-- Do not mark FR-01 accepted before real Keycloak browser verification. No production deployment or real payment system is implied.
+- The live FR-01 result uses the simulated university realm. Campus provider integration and public deployment remain separate acceptance checks.

@@ -1,5 +1,7 @@
 """FR-01 security and wallet provisioning tests (mock provider exchange)."""
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 from Backend import auth
 from cafequick_db import Role, User, Wallet
@@ -65,3 +67,20 @@ def test_logout_clears_session(engine, client, monkeypatch):
     assert client.get("/me").status_code == 200
     assert client.post("/auth/logout", headers={"X-CafeQuick-Request": "1"}).status_code == 200
     assert client.get("/me").status_code == 401
+
+
+def test_https_session_cookie_stays_secure_with_loopback_opt_in(engine, monkeypatch):
+    monkeypatch.setattr(auth, "PUBLIC_BASE_URL", "https://cafequick.example")
+    monkeypatch.setattr(auth, "LOCAL_HTTP", True)
+    mock_identity(monkeypatch, sub="secure", email="secure@uni.edu", email_verified=True)
+
+    def get_db():
+        with Session(engine) as db:
+            yield db
+
+    app = FastAPI()
+    auth.install_auth(app, get_db)
+    with TestClient(app, base_url="https://cafequick.example") as client:
+        response = client.get("/auth/callback", follow_redirects=False)
+    assert response.status_code == 303
+    assert "secure" in response.headers["set-cookie"].lower().split("; ")[1:]

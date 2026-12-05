@@ -3,8 +3,8 @@ Shared test setup for CafeQuick (run from the repo root:  pytest Tests --cov=Bac
 
 What this file does:
   1. Puts the repo root and ../Database on sys.path (same trick as Backend/main.py).
-  2. Gives every test its OWN empty SQLite file in a temp folder, so your real
-     cafequick_test.db is never touched (do NOT call seed()/init_db() in tests: they wipe it).
+  2. Gives every test an empty SQLite file or a uniquely named PostgreSQL schema.
+     The suite never calls the destructive seed()/init_db() helpers.
   3. Freezes "now" inside Backend/main.py. Business rules depend on the clock
      (20-minute rule, 15-minute cancel window, 35-minute uncollected cutoff), and without a
      frozen clock the tests would pass or fail depending on the time of day you run them.
@@ -13,6 +13,8 @@ import sys
 import os
 import json
 import time
+from contextlib import contextmanager
+from uuid import uuid4
 from base64 import b64encode
 from itsdangerous import TimestampSigner
 from datetime import datetime, timedelta
@@ -20,7 +22,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlmodel import Session, SQLModel, create_engine
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,8 +52,16 @@ class FakeDatetime(datetime):
 
 @pytest.fixture(autouse=True)
 def isolated_app(tmp_path, monkeypatch):
-    """Runs before every test: fresh DB file + frozen clock."""
+    """Run each test against a fresh SQLite file or an isolated PostgreSQL schema."""
     CLOCK["now"] = START
+    postgres_url = os.environ.get("CAFEQUICK_TEST_POSTGRES_URL")
+    if postgres_url:
+        with postgres_schema(postgres_url) as eng:
+            monkeypatch.setattr(main, "engine", eng)
+            monkeypatch.setattr(main, "datetime", FakeDatetime)
+            yield eng
+        return
+
     eng = create_engine(f"sqlite:///{tmp_path / 'test.db'}",
                         connect_args={"check_same_thread": False, "timeout": 30})
 
@@ -64,6 +74,23 @@ def isolated_app(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "datetime", FakeDatetime)    # freeze the clock used by the endpoints
     yield eng
     eng.dispose()
+
+
+@contextmanager
+def postgres_schema(url):
+    schema = f"cafequick_test_{uuid4().hex}"
+    eng = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
+    try:
+        with eng.begin() as conn:
+            conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        try:
+            SQLModel.metadata.create_all(eng)
+            yield eng
+        finally:
+            with eng.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+    finally:
+        eng.dispose()
 
 
 @pytest.fixture
