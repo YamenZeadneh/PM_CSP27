@@ -1,12 +1,13 @@
 import secrets
+import os
 import sys
 import threading
-from contextlib import nullcontext
+from contextlib import contextmanager
 from datetime import datetime, timedelta, date          # date is used by GET /slots
 from pathlib import Path
 from typing import Optional                              # optional query/body fields
 from fastapi import FastAPI, Depends, HTTPException, Request, Query   # Query is used by GET /audit
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, NaiveDatetime, model_validator
 from sqlalchemy import select, func, text      # CHANGED: text added (PostgreSQL advisory lock in place_order)
 from sqlalchemy.orm import Session
 from apscheduler.schedulers.background import BackgroundScheduler   # runs the uncollected job (pip install apscheduler)
@@ -23,18 +24,47 @@ from fastapi.staticfiles import StaticFiles
 
 app = FastAPI()
 
-# SQLite ignores SELECT ... FOR UPDATE. This process-local mutex keeps the slot-capacity
-# check and order insert atomic for concurrent request threads in the single-worker dev/test
-# setup. It is NOT a cross-process lock; PostgreSQL uses the transaction-scoped advisory lock.
-_sqlite_order_lock = threading.Lock()
+# SQLite ignores SELECT ... FOR UPDATE. Serialize related writes in one process.
+_sqlite_order_lock = threading.RLock()
+WORKING_DAYS = frozenset(int(d) for d in os.environ.get("CAFEQUICK_WORKING_DAYS", "0,1,2,3,6").split(","))
+if not WORKING_DAYS or not WORKING_DAYS <= set(range(7)):
+    raise RuntimeError("CAFEQUICK_WORKING_DAYS must contain weekdays 0–6")
+MAX_ITEMS = 5
+SLOT_CAPACITY = 20
+PICKUP_GRACE_MINUTES = 35
+PICKUP_MAX_FAILURES = 5
+PICKUP_RETRY_MINUTES = 5
+
+@contextmanager
+def business_transaction(db: Session):
+    """Acquire a common write lock BEFORE row locks to prevent cross-operation
+    deadlocks. SQLite: one process; PostgreSQL: transaction-scoped advisory
+    lock. Deliberately coarse for correctness; load-test before release."""
+    if db.get_bind().dialect.name == "sqlite":
+        with _sqlite_order_lock, db.begin():
+            yield
+    else:
+        with db.begin():
+            if db.get_bind().dialect.name == "postgresql":
+                db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": 270027})
+            yield
+
 
 class LineIn(BaseModel):
     item_id: int
     quantity: int = Field(ge=1, le=5)      # CHANGED: le=5 matches the DB CHECK qty_1_to_5 (6 used to give a 500)
 
 class OrderIn(BaseModel):
-    slot_start: datetime
-    lines: list[LineIn] = Field(min_length=1, max_length=5)
+    slot_start: NaiveDatetime
+    lines: list[LineIn] = Field(min_length=1, max_length=MAX_ITEMS)
+
+    @model_validator(mode="after")
+    def validate_cart(self):
+        if sum(line.quantity for line in self.lines) > MAX_ITEMS:
+            raise ValueError("An order can contain at most five items in total")
+        if len({line.item_id for line in self.lines}) != len(self.lines):
+            raise ValueError("Combine duplicate menu items into one order line")
+        return self
 
 
 def get_db():
@@ -82,82 +112,72 @@ def _audit(db: Session, actor_id: Optional[int], action: str, target: str):
 @app.post("/orders", status_code=201)
 # only customers can place orders (FR-01)
 def place_order(body: OrderIn, user=Depends(require_role(Role.customer)), db: Session = Depends(get_db)):
-    if body.slot_start < datetime.now() + timedelta(minutes=20):
-        raise HTTPException(422, "Slot starts in less than 20 minutes")
-
-    # (FR-03): slot must be on a 15-minute boundary and inside 08:00-15:00
     s = body.slot_start
-    if s.minute % 15 != 0 or s.second != 0 or not (8 <= s.hour < 15):
+    if s.weekday() not in WORKING_DAYS:
+        raise HTTPException(422, "Cafeteria is closed on this day")
+    if s.minute % 15 != 0 or s.second != 0 or s.microsecond != 0 or not (8 <= s.hour < 15):
         raise HTTPException(422, "Invalid pickup slot")
 
-    # (FR-09): blocked customers cannot order
-    if user.blocked_until and user.blocked_until > datetime.now():
-        raise HTTPException(403, "Ordering is blocked until " + user.blocked_until.isoformat())
-
-    # SQLite needs an in-process lock because it ignores FOR UPDATE. The lock spans
-    # the complete transaction, including commit; PostgreSQL uses its advisory lock instead.
-    lock = _sqlite_order_lock if db.get_bind().dialect.name == "sqlite" else nullcontext()
-    with lock:
-        with db.begin():  # one transaction: all checks and writes commit or roll back together
-            # (raising HTTPException inside this block rolls everything back automatically)
+    with business_transaction(db):
+        now = datetime.now()
+        if s < now + timedelta(minutes=20):
+            raise HTTPException(422, "Slot starts in less than 20 minutes")
+        customer = db.scalar(select(User).where(User.id == user.id)
+                             .execution_options(populate_existing=True).with_for_update())
+        if customer.blocked_until and customer.blocked_until > now:
+            raise HTTPException(403, "Ordering is blocked until " + customer.blocked_until.isoformat())
+        # All slot, stock, wallet and ledger changes commit together.
+        slot_count = db.scalar(
+            select(func.count(Order.id)).where(
+                Order.slot_start == s, Order.state != OrderState.cancelled))
+        if slot_count >= SLOT_CAPACITY:
+            raise HTTPException(409, "Slot is full")
+        already = db.scalar(                                  # customer already has an order here?
+            select(func.count(Order.id)).where(
+                Order.customer_id == user.id, Order.slot_start == s,
+                Order.state != OrderState.cancelled))
+        if already:
+            raise HTTPException(409, "You already have an order in this slot")
     
-            # 1. Slot capacity (max 20) and one order per customer per slot
-            # Cancelled orders do not occupy a slot, so they are excluded from both counts.
-            # NEW: on PostgreSQL, serialize orders per slot so two requests cannot both read "19".
-            # SQLite has no advisory locks (and only one writer at a time), so it is skipped there.
-            if db.get_bind().dialect.name == "postgresql":
-                db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": int(s.timestamp())})
-            slot_count = db.scalar(
-                select(func.count(Order.id)).where(
-                    Order.slot_start == s, Order.state != OrderState.cancelled))
-            if slot_count >= 20:
-                raise HTTPException(409, "Slot is full")
-            already = db.scalar(                                  # customer already has an order here?
-                select(func.count(Order.id)).where(
-                    Order.customer_id == user.id, Order.slot_start == s,
-                    Order.state != OrderState.cancelled))
-            if already:
-                raise HTTPException(409, "You already have an order in this slot")
+        # 2. Lock item rows, check stock, decrement it
+        total = 0
+        order_lines = []  # remember (item, quantity) so we can build OrderLines in step 4
+        # iterate in item_id order so two concurrent orders lock rows in the same order
+        # (different order = possible deadlock)
+        for l in sorted(body.lines, key=lambda x: x.item_id):
+            item = db.scalar(select(MenuItem).where(MenuItem.id == l.item_id).with_for_update())
+            # also reject items the kitchen withdrew (item.available is False)
+            if not item or not item.available or item.stock < l.quantity:
+                raise HTTPException(409, f"Item {l.item_id} unavailable")
+            item.stock -= l.quantity                          # FR-10: reserve stock now
+            total += item.price * l.quantity   # use integer fils, not float
+            order_lines.append((item, l.quantity))
     
-            # 2. Lock item rows, check stock, decrement it
-            total = 0
-            order_lines = []  # remember (item, quantity) so we can build OrderLines in step 4
-            # iterate in item_id order so two concurrent orders lock rows in the same order
-            # (different order = possible deadlock)
-            for l in sorted(body.lines, key=lambda x: x.item_id):
-                item = db.scalar(select(MenuItem).where(MenuItem.id == l.item_id).with_for_update())
-                # also reject items the kitchen withdrew (item.available is False)
-                if not item or not item.available or item.stock < l.quantity:
-                    raise HTTPException(409, f"Item {l.item_id} unavailable")
-                item.stock -= l.quantity                          # FR-10: reserve stock now
-                total += item.price * l.quantity   # use integer fils, not float
-                order_lines.append((item, l.quantity))
+        # 3. Lock wallet row, check balance, write a ledger row
+        wallet = db.scalar(select(Wallet).where(Wallet.user_id == user.id).with_for_update())
+        if wallet.balance < total:
+            raise HTTPException(402, "Insufficient balance")
+        wallet.balance -= total
+        # the reference is filled after the order id exists (step 4)
+        tx = WalletTransaction(wallet_id=wallet.id, amount=-total, kind=TxKind.payment)
+        db.add(tx)
     
-            # 3. Lock wallet row, check balance, write a ledger row
-            wallet = db.scalar(select(Wallet).where(Wallet.user_id == user.id).with_for_update())
-            if wallet.balance < total:
-                raise HTTPException(402, "Insufficient balance")
-            wallet.balance -= total
-            # the reference is filled after the order id exists (step 4)
-            tx = WalletTransaction(wallet_id=wallet.id, amount=-total, kind=TxKind.payment)
-            db.add(tx)
+        # 4. Create Order + OrderLines with a 4-digit pickup code
+        order = Order(
+            customer_id=user.id,
+            slot_start=s,
+            state=OrderState.placed,
+            total=total,
+            pickup_code=f"{secrets.randbelow(10000):04d}",    # "0000".."9999", keeps leading zeros
+        )
+        db.add(order)
+        db.flush()                                            # runs the INSERT so order.id exists
     
-            # 4. Create Order + OrderLines with a 4-digit pickup code
-            order = Order(
-                customer_id=user.id,
-                slot_start=s,
-                state=OrderState.placed,
-                total=total,
-                pickup_code=f"{secrets.randbelow(10000):04d}",    # "0000".."9999", keeps leading zeros
-            )
-            db.add(order)
-            db.flush()                                            # runs the INSERT so order.id exists
-    
-            for item, qty in order_lines:
-                db.add(OrderLine(order_id=order.id, item_id=item.id,
-                                 quantity=qty, price=item.price))  # price snapshot at order time
-            tx.reference = f"order:{order.id}"                    # link ledger row to the order
-            db.add(AuditEntry(actor_id=user.id, action="ORDER_PLACED", target=f"order:{order.id}"))  # FR-16
+        for item, qty in order_lines:
+            db.add(OrderLine(order_id=order.id, item_id=item.id,
+                             quantity=qty, price=item.price))  # price snapshot at order time
+        tx.reference = f"order:{order.id}"                    # link ledger row to the order
+        db.add(AuditEntry(actor_id=user.id, action="ORDER_PLACED", target=f"order:{order.id}"))  # FR-16
     
         # return something useful (the code is shown to the customer when the order is ready)
     return {"status": "placed", "order_id": order.id, "total": total}
@@ -200,7 +220,7 @@ def get_menu(user=Depends(current_user), db: Session = Depends(get_db)):
 
 @app.post("/menu", status_code=201)
 def create_menu_item(body: MenuItemIn, user=Depends(require_role(Role.manager)), db: Session = Depends(get_db)):
-    with db.begin():
+    with business_transaction(db):
         item = MenuItem(name=body.name, price=body.price, stock=body.stock, tags=body.tags)
         db.add(item)
         db.flush()                                 # so item.id exists for the audit row
@@ -211,7 +231,7 @@ def create_menu_item(body: MenuItemIn, user=Depends(require_role(Role.manager)),
 @app.put("/menu/{item_id}")
 def update_menu_item(item_id: int, body: MenuItemUpdate,
                      user=Depends(require_role(Role.manager)), db: Session = Depends(get_db)):
-    with db.begin():
+    with business_transaction(db):
         item = db.scalar(select(MenuItem).where(MenuItem.id == item_id).with_for_update())
         if not item:
             raise HTTPException(404, "Item not found")
@@ -235,7 +255,7 @@ def update_menu_item(item_id: int, body: MenuItemUpdate,
 @app.put("/menu/{item_id}/stock")
 def set_menu_stock(item_id: int, body: StockIn,
                    user=Depends(require_role(Role.manager)), db: Session = Depends(get_db)):
-    with db.begin():
+    with business_transaction(db):
         item = db.scalar(select(MenuItem).where(MenuItem.id == item_id).with_for_update())
         if not item:
             raise HTTPException(404, "Item not found")
@@ -247,11 +267,12 @@ def set_menu_stock(item_id: int, body: StockIn,
 # ======================================================================================
 # FR-03: SLOTS (remaining capacity)
 # ======================================================================================
-SLOT_CAPACITY = 20                                 # max orders per slot (FR-03)
 
 @app.get("/slots")
 def list_slots(day: Optional[date] = None, user=Depends(current_user), db: Session = Depends(get_db)):
     day = day or datetime.now().date()
+    if day.weekday() not in WORKING_DAYS:
+        return []
     start = datetime(day.year, day.month, day.day, 8, 0)     # first slot 08:00
     end = datetime(day.year, day.month, day.day, 15, 0)      # last slot starts 14:45, ends 15:00
 
@@ -269,7 +290,7 @@ def list_slots(day: Optional[date] = None, user=Depends(current_user), db: Sessi
         taken = taken_by_slot.get(t, 0)
         remaining = max(0, SLOT_CAPACITY - taken)
         slots.append({"slot_start": t.isoformat(), "taken": taken, "remaining": remaining,
-                      "bookable": remaining > 0 and t >= earliest})
+                      "capacity": SLOT_CAPACITY, "bookable": remaining > 0 and t >= earliest})
         t += timedelta(minutes=15)
     return slots
 
@@ -281,7 +302,7 @@ def _refund_order(db: Session, order: Order, now: datetime):
     """Refund the full total, restore stock, mark the order cancelled.
     Must run INSIDE a `with db.begin()` block. Also reused for FR-12 (item withdrawal)
     and for the stuck-order rule of the uncollected job."""
-    # Lock the wallet row, then write the refund ledger row (balance == sum of ledger)
+    # Common business lock already held; refund ledger and stock commit together.
     wallet = db.scalar(select(Wallet).where(Wallet.user_id == order.customer_id).with_for_update())
     db.add(WalletTransaction(wallet_id=wallet.id, amount=order.total,
                              kind=TxKind.refund, reference=f"order:{order.id}"))
@@ -299,8 +320,8 @@ def _refund_order(db: Session, order: Order, now: datetime):
 
 @app.post("/orders/{order_id}/cancel")
 def cancel_order(order_id: int, user=Depends(require_role(Role.customer)), db: Session = Depends(get_db)):
-    now = datetime.now()
-    with db.begin():
+    with business_transaction(db):
+        now = datetime.now()
         order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
         if not order:
             raise HTTPException(404, "Order not found")
@@ -323,7 +344,7 @@ def my_orders(user=Depends(require_role(Role.customer)), db: Session = Depends(g
                         .order_by(Order.slot_start.desc())).all()
     return [{"order_id": o.id, "slot_start": o.slot_start.isoformat(), "state": o.state.value,
              "total": o.total,
-             "pickup_code": o.pickup_code if o.state == OrderState.ready else None}
+             "pickup_code": o.pickup_code if o.state == OrderState.ready and datetime.now() < o.slot_start + timedelta(minutes=PICKUP_GRACE_MINUTES) else None}
             for o in orders]
 
 
@@ -351,27 +372,34 @@ def kitchen_queue(user=Depends(require_role(Role.kitchen)), db: Session = Depend
     return queue
 
 
-def notify_customer_ready(customer_email: str, order_id: int):
-    # STUB (FR-06): replace with e-mail / browser push later. For now just log it.
-    print(f"[NOTIFY] {customer_email}: order {order_id} is ready, see your pickup code in the app")
+@app.get("/notifications/ready")
+def ready_notifications(user=Depends(require_role(Role.customer)), db: Session = Depends(get_db)):
+    """Durable in-app ready notices derived from committed order state."""
+    cutoff = datetime.now() - timedelta(minutes=PICKUP_GRACE_MINUTES)
+    orders = db.scalars(select(Order).where(
+        Order.customer_id == user.id, Order.state == OrderState.ready,
+        Order.slot_start > cutoff).order_by(Order.slot_start, Order.id)).all()
+    return [{"order_id": o.id, "pickup_code": o.pickup_code,
+             "slot_start": o.slot_start.isoformat(),
+             "ready_at": o.ready_at.isoformat() if o.ready_at else None}
+            for o in orders]
 
 
 def _kitchen_transition(db: Session, order_id: int, user: User,
                         from_state: OrderState, to_state: OrderState, action: str):
     """Valid transitions only: placed -> preparing -> ready."""
-    with db.begin():
+    with business_transaction(db):
         order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
         if not order:
             raise HTTPException(404, "Order not found")
         if order.state != from_state:
             raise HTTPException(409, f"Order is {order.state.value}, expected {from_state.value}")
+        if datetime.now() >= order.slot_start + timedelta(minutes=PICKUP_GRACE_MINUTES):
+            raise HTTPException(409, "Order pickup window has expired")
         order.state = to_state
         if to_state == OrderState.ready:
             order.ready_at = datetime.now()                   # the uncollected job counts from the slot, not from here
         _audit(db, user.id, action, f"order:{order.id}")
-        customer_email = db.scalar(select(User.email).where(User.id == order.customer_id))
-    if to_state == OrderState.ready:
-        notify_customer_ready(customer_email, order_id)       # outside the transaction: a failed notice must not undo it
     return {"status": to_state.value, "order_id": order_id}
 
 
@@ -389,23 +417,37 @@ def mark_ready(order_id: int, user=Depends(require_role(Role.kitchen)), db: Sess
 # FR-07: PICKUP AT THE COUNTER
 # ======================================================================================
 class PickupIn(BaseModel):
-    code: str = Field(pattern=r"^\d{4}$")          # exactly 4 digits (FR-07)
+    code: str = Field(pattern=r"^[0-9]{4}$")          # exactly 4 digits (FR-07)
 
 @app.post("/orders/{order_id}/pickup")
 def pickup_order(order_id: int, body: PickupIn,
                  user=Depends(require_role(Role.cashier)), db: Session = Depends(get_db)):
-    with db.begin():
+    wrong = False
+    with business_transaction(db):
+        now = datetime.now()
         order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
         if not order:
             raise HTTPException(404, "Order not found")
         if order.state != OrderState.ready:
             raise HTTPException(409, f"Order is {order.state.value}, not ready")
-        # compare_digest = constant-time comparison (no timing leak of the code)
+        if now >= order.slot_start + timedelta(minutes=PICKUP_GRACE_MINUTES):
+            raise HTTPException(409, "Pickup window expired")
+        target = f"order:{order.id}"
+        failures = db.scalar(select(func.count(AuditEntry.id)).where(
+            AuditEntry.target == target, AuditEntry.action == "PICKUP_CODE_FAILED",
+            AuditEntry.timestamp > now - timedelta(minutes=PICKUP_RETRY_MINUTES)))
+        if failures >= PICKUP_MAX_FAILURES:
+            raise HTTPException(429, "Too many incorrect codes; retry after five minutes")
         if not secrets.compare_digest(order.pickup_code, body.code):
-            raise HTTPException(403, "Wrong pickup code")
-        order.state = OrderState.collected
-        order.closed_at = datetime.now()
-        _audit(db, user.id, "ORDER_COLLECTED", f"order:{order.id}")
+            wrong = True
+            db.add(AuditEntry(actor_id=user.id, action="PICKUP_CODE_FAILED", target=target, timestamp=now))
+        else:
+            order.state = OrderState.collected
+            order.closed_at = now
+            _audit(db, user.id, "ORDER_COLLECTED", target)
+    # Commit failed attempts before returning the error.
+    if wrong:
+        raise HTTPException(403, "Wrong pickup code")
     return {"status": "collected", "order_id": order.id}
 
 
@@ -418,9 +460,9 @@ class TopupIn(BaseModel):
 
 @app.post("/wallet/topup", status_code=201)
 def topup_wallet(body: TopupIn, user=Depends(require_role(Role.cashier)), db: Session = Depends(get_db)):
-    with db.begin():                               # ledger row + balance change commit together
-        target = db.scalar(select(User).where(User.email == body.customer_email))
-        if not target:
+    with business_transaction(db):                               # ledger row + balance change commit together
+        target = db.scalar(select(User).where(User.email == body.customer_email.strip().lower()))
+        if not target or target.role != Role.customer:
             raise HTTPException(404, "Customer not found")
         wallet = db.scalar(select(Wallet).where(Wallet.user_id == target.id).with_for_update())
         if not wallet:
@@ -436,21 +478,20 @@ def topup_wallet(body: TopupIn, user=Depends(require_role(Role.cashier)), db: Se
 # FR-08 / FR-09: UNCOLLECTED ORDERS JOB
 # ======================================================================================
 def mark_uncollected_orders() -> int:
-    """Two rules, both based on slot_start < now - 35 min (15 min slot + 20 min grace):
+    """Two rules, both based on slot_start <= now - 35 min (15 min slot + 20 min grace):
     1. A READY order becomes 'uncollected': no refund, one Strike (FR-08). 3 strikes in the last
        30 days block the customer for 7 days (FR-09). This is the return value.
     2. NEW: a PLACED or PREPARING order was never finished by the kitchen, so it is not the customer's
        fault: it is cancelled and fully refunded with NO strike (audit action ORDER_EXPIRED_REFUND).
     Uses its own Session because it runs in a scheduler thread, not inside a request.
     Safe to run twice at once: rows are locked and the state is re-checked by the query."""
-    now = datetime.now()
-    # slot_start + 15 min (slot length) + 20 min (grace) < now   <=>   slot_start < now - 35 min
-    cutoff = now - timedelta(minutes=35)
     count = 0
     with Session(engine) as db:
-        with db.begin():
+        with business_transaction(db):
+            now = datetime.now()
+            cutoff = now - timedelta(minutes=PICKUP_GRACE_MINUTES)
             overdue = db.scalars(
-                select(Order).where(Order.state == OrderState.ready, Order.slot_start < cutoff)
+                select(Order).where(Order.state == OrderState.ready, Order.slot_start <= cutoff)
                 .with_for_update()).all()
             for order in overdue:
                 order.state = OrderState.uncollected
@@ -475,7 +516,7 @@ def mark_uncollected_orders() -> int:
             # Reuses _refund_order (wallet ledger row + stock restore + state=cancelled).
             stuck = db.scalars(
                 select(Order).where(Order.state.in_([OrderState.placed, OrderState.preparing]),
-                                    Order.slot_start < cutoff)
+                                    Order.slot_start <= cutoff)
                 .order_by(Order.id).with_for_update()).all()   # id order = same lock order everywhere
             for order in stuck:
                 _refund_order(db, order, now)
@@ -516,9 +557,9 @@ def run_uncollected_job(user=Depends(require_role(Role.admin))):
 # ======================================================================================
 @app.post("/menu/{item_id}/withdraw")
 def withdraw_menu_item(item_id: int, user=Depends(require_role(Role.kitchen)), db: Session = Depends(get_db)):
-    now = datetime.now()
     refunded = []                                             # order ids cancelled by this withdrawal
-    with db.begin():                                          # item flag + all refunds commit together
+    with business_transaction(db):
+        now = datetime.now()                                          # item flag + all refunds commit together
         item = db.scalar(select(MenuItem).where(MenuItem.id == item_id).with_for_update())
         if not item:
             raise HTTPException(404, "Item not found")
