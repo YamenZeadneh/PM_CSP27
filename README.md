@@ -5,67 +5,33 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 
 ## Code Status
 
-**Last reviewed:** 2026-12-03 (main branch, static code review against CSP_27 Brief, pp. 14–23).  
-**Overall:** Working academic prototype; not yet a verified release-ready MVP.
+**Reviewed:** 2026-12-05 — feature branch; not merged into main.  
+**Scope:** Required MVP FR-01–FR-14 and FR-16 have source implementations. FR-15 (loyalty) is explicitly outside MVP. Acceptance is pending until the new tests and live browser flows pass.
 
-### Functional requirements
+| FR | Implementation status |
+|---|---|
+| 01 | Keycloak OIDC, signed session, database roles; live provider test pending |
+| 02 | Menu, pricing, stock and availability |
+| 03 | 1–5 total units, unique item lines, 15-minute grid, working days, 20-minute lead, 20 orders/slot and one active order/customer/slot |
+| 04 | Integer-fils debit and ledger in atomic transaction |
+| 05 | Timely cancellation, refund and stock restoration |
+| 06 | Kitchen queue and persistent in-app ready notice with pickup code; visible customer page polls every 15 seconds |
+| 07 | Four-digit code, cashier-only pickup, five failed attempts per order per five minutes, expiry enforced |
+| 08 | Uncollected at slot end + 20 minutes; no refund and one strike |
+| 09 | Three strikes in 30 days; seven-day block; recheck inside transaction |
+| 10 | Atomic stock reservation and restoration |
+| 11 | Daily manager report |
+| 12 | Withdrawal and refunds of placed orders |
+| 13 | Cashier-only top-up of customer wallet; no self-funding |
+| 14 | Dietary/allergen tags |
+| 15 | Deferred — Could, outside MVP |
+| 16 | Admin audit log including failed pickup attempts |
 
-| ID | Feature | Status |
-|---|---|---|
-| FR-01 | Sign-in and role-based access | OIDC implementation on FR-01 branch — live verification pending |
-| FR-02 | Menu, prices and stock | Implemented |
-| FR-03 | Ordering and pickup slots | Partial — slot capacity and lead time implemented; working-day validation and total quantity limit need review |
-| FR-04 | Wallet payment | Implemented — integer fils and transaction ledger; PostgreSQL concurrency unverified |
-| FR-05 | Cancellation and refund | Implemented — concurrency and lock ordering need verification |
-| FR-06 | Kitchen queue and ready notification | Partial — queue and state changes implemented; notification is a log stub |
-| FR-07 | Four-digit pickup code | Implemented — attempt limiting and expiry boundary need review |
-| FR-08 | Uncollected orders | Implemented — exact cutoff and scheduler behavior need boundary tests |
-| FR-09 | Strikes and seven-day block | Implemented — concurrent block enforcement needs verification |
-| FR-10 | Stock reservation and restoration | Implemented — PostgreSQL concurrency unverified |
-| FR-11 | Daily manager report | Implemented |
-| FR-12 | Item withdrawal and refunds | Implemented — lock ordering needs verification |
-| FR-13 | Cashier wallet top-up | Partial — cashier endpoint exists; self-funding at signup must be disabled |
-| FR-14 | Dietary and allergen tags | Implemented |
-| FR-15 | Loyalty points | Deferred — Could requirement, outside MVP scope |
-| FR-16 | Audit log | Implemented |
+**Testing:** Previous branch CI (2026-12-03) reported 51 passed, 94% coverage. It predates the FR completion commits; do not treat it as evidence for the new revision. Run the new suite and live Keycloak tests using [FR acceptance guide](Tests/FR_ACCEPTANCE.md). PostgreSQL correctness and peak performance remain unverified.
 
-“Implemented” means present in source code, not independently verified against every acceptance criterion.
+**Decisions requiring TA confirmation:** five total units (not five different products); Sunday–Thursday default working days (configurable via CAFEQUICK_WORKING_DAYS, Python weekday numbers); in-app ready notification rather than browser push/email; existing refund of expired placed/preparing orders; pickup attempt throttling. The coarse shared write lock on PostgreSQL deliberately favors correctness over concurrency; measure throughput before release. SQLite lock is single-process only.
 
-### Non-functional requirements
-
-| ID | Target | Status |
-|---|---|---|
-| NFR-01 | 95% of menu/order requests under 1 s with 500 concurrent users | Not verified — load test pending |
-| NFR-02 | 99.5% availability during specified working hours | Not verified — monitoring evidence pending |
-| NFR-03 | HTTPS, OIDC-only sign-in, endpoint RBAC | OIDC and RBAC implemented on FR-01 branch; HTTPS deployment and verification pending |
-| NFR-04 | No high or critical OWASP Top 10 findings at release | Not verified — security assessment pending |
-| NFR-05 | Limited personal data and five-year transaction retention | Partial — retention/privacy controls pending |
-| NFR-06 | WCAG 2.1 AA | Not verified — accessibility audit pending |
-| NFR-07 | Chrome, Firefox, Safari, Edge and 360 px mobile | Not verified — compatibility tests pending |
-| NFR-08 | At least 70% backend statement coverage | Reported met — 98% in the documented local run |
-| NFR-09 | Hourly backups during opening hours; tested restore | Pending |
-| NFR-10 | One-command or one-pipeline deployment | Pending |
-
-### Remaining work (priority order)
-
-- [ ] **P0 — Identity:** run and record real Keycloak login acceptance tests for the new OIDC implementation. See [Identity/README.md](Identity/README.md).
-- [ ] **P0 — Wallet:** verify removal of public signup and cashier-only funding in the OIDC branch.
-- [ ] **P0 — Database integrity:** use PostgreSQL for integration testing; fix inconsistent item/wallet/order lock ordering across ordering, cancellation, withdrawal and expiry refunds; test deadlock handling and ledger reconciliation.
-- [ ] **P0 — Concurrency evidence:** separately test the last slot place, last stock unit, simultaneous spending from the same wallet, and competing state transitions on PostgreSQL. Assert expected success/conflict responses and no unexpected server errors.
-- [ ] **P1 — Business rules:** validate working days, clarify the 1–5 items rule with the TA and enforce the agreed interpretation; test exact time boundaries, prevent late pickup, and confirm the extra placed/preparing timeout-refund policy with the TA.
-- [ ] **P1 — Ready notifications:** deliver a customer-facing ready notice with access to the pickup code; add delivery tests.
-- [ ] **P1 — Security:** limit incorrect pickup-code attempts, enable HTTPS, complete the OWASP checklist, and verify role separation and privacy/retention controls.
-- [ ] **P1 — Configuration:** version slot length/capacity, lead and cancellation times, grace period, strike thresholds and menu configuration (PMP 14); avoid duplicated rule constants in frontend/backend.
-- [ ] **P1 — Performance:** run a 500-concurrent-user peak-load test; record p95, error rate and results of any optimization. Run the usability test with at least five participants (ordering under one minute), and retain accessibility/browser evidence.
-- [ ] **P1 — Deployment and operations:** provide reproducible one-command/pipeline deployment to a test server, hourly backup and tested restore, monitoring, rollback and pilot evidence.
-- [ ] **P2 — Evidence and documentation:** rerun tests after changes; update requirements traceability, diagrams/ADRs, test report and defect log, and record AI use in the required appendix. Review actual PMP and sprint evidence separately.
-
-### Verification baseline
-
-- Last documented test run: **2026-11-20 — 46 passed, 0 failed; 98% backend statement coverage** (SQLite).
-- Existing concurrency test uses 30 customers in a single-process SQLite setup; it is not PostgreSQL or 500-user performance evidence.
-- This review inspected source and existing test documentation; it did not independently execute the application or test suite.
-- Update this section after each requested push review: compare changed code against the brief, revise requirement statuses and checklist, and record the latest verified test results/date. Do not mark planned or untested capabilities as verified.
+**Remaining NFR work:** live OIDC and HTTPS, 500-user load test, PostgreSQL integration/concurrency tests, availability evidence, OWASP review, privacy/retention, WCAG and browser tests, backup/restore, full deployment pipeline, usability study and updated evidence/ADRs/PMP. Re-run coverage after these changes.
 
 ---
 
