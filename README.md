@@ -3,7 +3,7 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 
 ## Code Status
 
-**Last reviewed:** 2026-12-03 (main branch, static code review against CSP_27 Brief, pp. 14–23).  
+**Last reviewed:** 2026-12-05 (main and feature branch review against CSP_27 Brief, pp. 14–23; GitHub Actions logs checked).  
 **Overall:** Working academic prototype; not yet a verified release-ready MVP.
 
 ### Functional requirements
@@ -43,6 +43,27 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 | NFR-08 | At least 70% backend statement coverage | Reported met — 98% in the documented local run |
 | NFR-09 | Hourly backups during opening hours; tested restore | Pending |
 | NFR-10 | One-command or one-pipeline deployment | Pending |
+
+### Pending branch progress — FR-01 / FR-13
+
+**Branch:** [`feature/fr-01-oidc`](https://github.com/YamenZeadneh/PM_CSP27/tree/feature/fr-01-oidc), reviewed code commit [`086a9b9`](https://github.com/YamenZeadneh/PM_CSP27/commit/086a9b9e95353f04c5d0f7958020dc0138264ff6). [PR #2](https://github.com/YamenZeadneh/PM_CSP27/pull/2) remains open and draft; changes are **not merged into main**. The requirement tables and release checklist below/above describe main unless explicitly stated otherwise.
+
+| Work | Branch status |
+|---|---|
+| FR-01: OIDC | Implemented using local Keycloak, Authlib authorization code + PKCE, verified identity claims and signed sessions. Mock-provider regression tests passed; real Keycloak browser flow and all-role acceptance evidence pending. |
+| FR-13: cashier-only funding | Public signup/self-funding removed; new verified customers receive zero-balance wallets. Regression tests passed; merge pending. |
+| NFR-03: identity and RBAC | Forgeable email-header login removed; DB roles, signed session expiry, same-origin CSRF header and logout implemented. Real HTTPS deployment and session revocation policy still pending. |
+| CI | GitHub Actions regression workflow added and successful on push and pull request. |
+| Deployment | Keycloak-only local Compose and dependency manifest added; full application deployment pipeline, backups and monitoring still pending. |
+
+**Branch test evidence:** [GitHub Actions run 47081076059](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47081076059), 2026-12-03: **51 passed, 0 failed, 94% backend statement coverage, 90 warnings** (Python 3.12; 7.93 s; SQLite; mocked OIDC exchange). Coverage: accounts 75%, auth 86%, main 98%. This supersedes the old test baseline only for this feature branch. No live OIDC or PostgreSQL concurrency evidence yet.
+
+**Before merging PR #2:**
+- [x] Implement OIDC authentication and zero-balance customer provisioning on the feature branch.
+- [x] Add and pass automated regression tests, including forged header, tampered cookie and CSRF rejection.
+- [ ] Run real Keycloak browser sign-in/logout and verify all five roles and first/repeat customer logins.
+- [ ] Review identity mapping, session revocation and pilot HTTPS configuration; never deploy the known local test credentials publicly.
+- [ ] Review and merge PR #2 after acceptance; update main requirement rows/checklist and replace obsolete authentication documentation.
 
 ### Remaining work (priority order)
 
