@@ -11,8 +11,7 @@ async function loadSlots() {
   $("slotBox").innerHTML = r.data.map((s) => {
     const pct = Math.round((s.taken / s.capacity) * 100);
     return `<button type="button" class="slot" data-action="pick-slot" data-id="${esc(s.slot_start)}"
-        aria-pressed="false" ${s.bookable ? "" : "disabled"}
-        aria-label="${hhmm(s.slot_start)}, ${s.bookable ? s.remaining + " places left" : "not available"}">
+        aria-pressed="false" ${s.bookable ? "" : "disabled"}>
         <b>${hhmm(s.slot_start)}</b><small>${s.bookable ? s.remaining + " left" : "closed"}</small>
         <i class="fill"><u style="width:${pct}%"></u></i></button>`;
   }).join("") || empty("No pickup slots on this day. Choose a working day.");
