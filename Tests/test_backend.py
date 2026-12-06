@@ -387,6 +387,34 @@ def test_daily_report_empty_day_defaults_to_today(engine, client):
     assert (d["orders"], d["revenue"], d["top_items"]) == (0, 0, [])
 
 
+def test_latest_pickup_date_report_updates_after_cashier_handover(engine, client):
+    make_user(engine, "c@uni.edu", balance=5000)
+    make_user(engine, "k@uni.edu", Role.kitchen)
+    make_user(engine, "cash@uni.edu", Role.cashier)
+    make_user(engine, "m@uni.edu", Role.manager)
+    tomorrow = slot(10, day_offset=1)
+    order_id = _place(client, "c@uni.edu", make_item(engine, price=2500), tomorrow)
+    kitchen = H("k@uni.edu")
+    assert client.post(f"/orders/{order_id}/preparing", headers=kitchen).status_code == 200
+    assert client.post(f"/orders/{order_id}/ready", headers=kitchen).status_code == 200
+
+    manager = H("m@uni.edu")
+    report_url = "/reports/daily?latest=true"
+    ready = client.get(report_url, headers=manager).json()
+    assert ready["day"] == tomorrow.date().isoformat()
+    assert ready["by_state"]["ready"]["orders"] == 1
+    assert (ready["collected"], ready["revenue"]) == (0, 0)
+    code = client.get("/orders/mine", headers=H("c@uni.edu")).json()[0]["pickup_code"]
+    assert client.post(f"/orders/{order_id}/pickup", json={"code": code},
+                       headers=H("cash@uni.edu")).status_code == 200
+    collected = client.get(report_url, headers=manager).json()
+    assert (collected["day"], collected["collected"], collected["revenue"]) == (
+        tomorrow.date().isoformat(), 1, 2500,
+    )
+    assert client.get(report_url + f"&day={START.date().isoformat()}",
+                      headers=manager).json()["orders"] == 0
+
+
 # ======================================================================= audit log (FR-16)
 def test_audit_log_records_actions_and_is_admin_only(engine, client):
     make_user(engine, "a@uni.edu", Role.admin)

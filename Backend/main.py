@@ -595,8 +595,12 @@ def withdraw_menu_item(item_id: int, user=Depends(require_role(Role.kitchen)), d
 #   - top_items  = 3 items with the highest quantity in non-cancelled orders of the day
 # ======================================================================================
 @app.get("/reports/daily")
-def daily_report(day: Optional[date] = None, user=Depends(require_role(Role.manager)),
-                 db: Session = Depends(get_db)):
+def daily_report(day: Optional[date] = None, latest: bool = False,
+                 user=Depends(require_role(Role.manager)), db: Session = Depends(get_db)):
+    if day is None and latest:
+        latest_slot = db.scalar(select(Order.slot_start).order_by(Order.id.desc()).limit(1))
+        if latest_slot is not None:
+            day = latest_slot.date()
     day = day or datetime.now().date()
     start = datetime(day.year, day.month, day.day)
     end = start + timedelta(days=1)

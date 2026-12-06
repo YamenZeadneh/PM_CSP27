@@ -59,34 +59,35 @@ bindForm("topForm", async (form) => {
 // ======================================================================================
 // Screen 5: manager (FR-11 report, FR-02 menu and stock)
 // ======================================================================================
-const today = new Date();
-const localToday = new Date(today.getTime() - today.getTimezoneOffset() * 60000);
-$("reportDay").value = localToday.toISOString().slice(0, 10);
 let reportRequest = 0;
-async function loadReport() {
+async function loadReport(quiet = false) {
   const input = $("reportDay");
   const request = ++reportRequest;
-  if (!input.reportValidity()) {
-    $("reportBox").innerHTML = empty("Choose a date to view its report.");
+  if (input.value && !input.checkValidity()) {
+    renderResults("reportBox", empty("Choose a valid pickup date."));
     return;
   }
-  $("reportBox").innerHTML = empty("Loading report…");
-  const r = await api("GET", "/reports/daily?day=" + encodeURIComponent(input.value));
+  if (!quiet) renderResults("reportBox", empty("Loading report…"));
+  const query = input.value ? "day=" + encodeURIComponent(input.value) : "latest=true";
+  const r = await api("GET", "/reports/daily?" + query, null, {quiet});
   if (request !== reportRequest) return;
   if (!r.ok) {
-    $("reportBox").innerHTML = empty("Could not load the report. Select Show report to try again.");
+    if (!quiet) renderResults("reportBox", empty("Could not load the report. Select Show report to try again."));
     return;
   }
   const d = r.data;
+  if (!input.value) input.value = d.day;
   const tile = (l, v) => `<div class="tile"><span>${l}</span><strong>${v}</strong></div>`;
-  $("reportBox").innerHTML = `<div class="tiles">${tile("Orders", d.orders)}${tile("Collected", d.collected)}
+  renderResults("reportBox", `<div class="tiles">${tile("Orders", d.orders)}
+    ${tile("Placed", d.by_state.placed?.orders ?? 0)}${tile("Preparing", d.by_state.preparing?.orders ?? 0)}
+    ${tile("Ready", d.by_state.ready?.orders ?? 0)}${tile("Collected", d.collected)}
     ${tile("Uncollected", d.uncollected)}${tile("Cancelled", d.cancelled)}${tile("Revenue", jd(d.revenue))}</div>
     <h3>Top items</h3>` + (d.top_items.length
       ? `<ol class="top">${d.top_items.map((t) => `<li>${esc(t.name)} <strong>${t.quantity}</strong></li>`).join("")}</ol>`
-      : empty("No items sold on this day."));
+      : empty("No orders with items on this pickup date.")));
 }
-$("reportBtn").onclick = loadReport;
-$("reportDay").onchange = loadReport;
+$("reportBtn").onclick = () => loadReport();
+$("reportDay").onchange = () => loadReport();
 
 async function loadStock() {
   const r = await api("GET", "/menu");

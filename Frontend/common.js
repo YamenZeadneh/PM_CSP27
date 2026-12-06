@@ -250,7 +250,7 @@ $("skip").onclick = (event) => {
   (me ? $("content") : $("auth")).focus();
 };
 
-// Customer "My orders" and the kitchen queue refresh themselves every 15 s
+// Refresh the active order, kitchen, or manager view every 15 seconds.
 setInterval(() => {
   if (document.hidden || !me) return;
   if (me.role === "customer") {
@@ -259,6 +259,7 @@ setInterval(() => {
     if (activeTab === "mine") loadMine(true);
   }
   if (activeTab === "kitchen") loadQueue(true);
+  if (activeTab === "report") loadReport(true);
 }, 15000);
 
 // ======================================================================================
