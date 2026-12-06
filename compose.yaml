@@ -64,6 +64,7 @@ services:
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
     volumes:
       - ./Operations/backup.sh:/backup.sh:ro
+      - ./Operations/restore-check.sh:/restore-check.sh:ro
       - backup_data:/backups
     command: ["sh", "/backup.sh"]
     depends_on:
