@@ -1,13 +1,13 @@
-name: FR-01 regression tests
+name: CafeQuick verification
 on:
   push:
-    branches: [feature/fr-01-oidc]
+    branches: [feature/fr-01-oidc, main]
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  tests:
+  sqlite:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -16,4 +16,72 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
-      - run: python -m pytest Tests --cov=Backend
+      - run: python -m pytest Tests --cov=Backend --cov-fail-under=70
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: cafequick
+          POSTGRES_PASSWORD: ci-disposable-only
+          POSTGRES_DB: cafequick
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U cafequick"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CAFEQUICK_TEST_POSTGRES_URL: postgresql+psycopg://cafequick:ci-disposable-only@localhost:5432/cafequick
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest Tests --cov=Backend --cov-fail-under=70
+  deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CAFEQUICK_HOST: localhost
+      OIDC_ISSUER: https://identity.example.invalid/realms/cafequick
+      HTTP_BIND: 127.0.0.1
+      POSTGRES_PASSWORD: ci-disposable-only
+      SESSION_SECRET: ci-disposable-session-only-not-a-real-secret
+    steps:
+      - uses: actions/checkout@v4
+      - name: One-command stack startup
+        run: docker compose up -d --build --wait
+      - name: Verify reverse-proxy TLS and readiness
+        run: |
+          for n in $(seq 1 30); do
+            if docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt /tmp/cafequick-ca.crt; then break; fi
+            sleep 2
+          done
+          curl --fail --retry 15 --retry-all-errors --cacert /tmp/cafequick-ca.crt https://localhost/healthz
+          curl -sS -I --cacert /tmp/cafequick-ca.crt https://localhost/ | grep -i strict-transport-security
+      - name: Verify backup and restore against disposable sample
+        run: |
+          docker compose exec -T app python - <<'PY'
+          import sys
+          sys.path.insert(0, "Database")
+          from cafequick_db import engine, User, Wallet, WalletTransaction, TxKind
+          from sqlmodel import Session
+          with Session(engine) as db:
+              u = User(name="Synthetic Student", email="ci@uni.edu")
+              db.add(u); db.flush()
+              w = Wallet(user_id=u.id, balance=1000)
+              db.add(w); db.flush()
+              db.add(WalletTransaction(wallet_id=w.id, amount=1000, kind=TxKind.topup))
+              db.commit()
+          PY
+          docker compose exec -T backup sh /backup.sh --once
+          DUMP=$(docker compose exec -T backup sh -c 'ls -t /backups/cafequick-*.dump | head -n 1')
+          docker compose exec -T backup sh /restore-check.sh "$DUMP"
+      - name: Diagnostics
+        if: failure()
+        run: docker compose logs --tail=100
+      - name: Remove isolated CI stack
+        if: always()
+        run: docker compose down -v
