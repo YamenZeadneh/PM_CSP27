@@ -25,7 +25,14 @@ from sqlalchemy import text
 from sqlmodel import create_engine, Session, SQLModel
 from Backend import main
 from cafequick_db import User, Wallet, WalletTransaction, MenuItem, Order, OrderLine, OrderState, TxKind
-from conftest import H
+from base64 import b64encode
+import json
+from itsdangerous import TimestampSigner
+
+def H(email):
+    payload = b64encode(json.dumps({"email": email, "expires": int(time.time()) + 1800}).encode())
+    return {"Cookie": "cq_session=" + TimestampSigner(os.environ["SESSION_SECRET"]).sign(payload).decode(),
+            "X-CafeQuick-Request": "1"}
 
 START = datetime(2026, 11, 9, 11, 30)
 
