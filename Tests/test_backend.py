@@ -222,6 +222,25 @@ def test_kitchen_404_for_unknown_order(engine, client):
     assert client.post("/orders/999/preparing", headers=H("k@uni.edu")).status_code == 404
 
 
+def test_kitchen_can_see_orders_for_future_pickup_dates(engine, client):
+    make_user(engine, "c@uni.edu", balance=5000)
+    make_user(engine, "k@uni.edu", Role.kitchen)
+    item = make_item(engine)
+    today_order = _place(client, "c@uni.edu", item, slot(10))
+    future_order = _place(client, "c@uni.edu", item, slot(10, day_offset=1))
+    cancelled_order = _place(client, "c@uni.edu", item, slot(10, 15, day_offset=1))
+    assert client.post(f"/orders/{cancelled_order}/cancel", headers=H("c@uni.edu")).status_code == 200
+
+    kitchen = H("k@uni.edu")
+    today_queue = client.get("/kitchen/queue", headers=kitchen).json()
+    assert [order["order_id"] for order in today_queue] == [today_order]
+    full_queue = client.get("/kitchen/queue?all_dates=true", headers=kitchen).json()
+    assert [(order["order_id"], order["slot_start"]) for order in full_queue] == [
+        (today_order, slot(10).isoformat()),
+        (future_order, slot(10, day_offset=1).isoformat()),
+    ]
+
+
 # ======================================================================= top-up (FR-13)
 def test_topup_adds_ledger_row_and_balance(engine, client):
     uid = make_user(engine, "c@uni.edu", balance=0)

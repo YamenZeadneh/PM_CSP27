@@ -5,23 +5,27 @@
 let queueRequest = 0;
 async function loadQueue(quiet = false) {
   const request = ++queueRequest;
-  const r = await api("GET", "/kitchen/queue", null, {quiet});
+  const r = await api("GET", "/kitchen/queue?all_dates=true", null, {quiet});
   if (request !== queueRequest) return;
   if (!r.ok) {
     if (!$("queueBox").hasChildNodes()) renderResults("queueBox", empty("Could not load orders. Use Refresh to try again."));
     return;
   }
-  const groups = {};   // slot time -> orders, so the kitchen sees the rush ahead
-  r.data.forEach((o) => (groups[hhmm(o.slot_start)] ||= []).push(o));
-  renderResults("queueBox", Object.keys(groups).map((t) => `
-    <h3 class="slot-h">${t} <small>${groups[t].length} order${groups[t].length === 1 ? "" : "s"}</small></h3>
-    <div class="stack">${groups[t].map((o) => `
+  const groups = new Map();
+  for (const order of r.data) {
+    const slot = order.slot_start.slice(0, 16);
+    if (!groups.has(slot)) groups.set(slot, []);
+    groups.get(slot).push(order);
+  }
+  renderResults("queueBox", Array.from(groups, ([slot, orders]) => `
+    <h3 class="slot-h">${esc(slot.replace("T", " · "))} <small>${orders.length} order${orders.length === 1 ? "" : "s"}</small></h3>
+    <div class="stack">${orders.map((o) => `
       <article class="card ord">
         <div class="row"><strong>#${o.order_id}</strong>${badge(o.state)}</div>
         <ul>${o.items.map((i) => `<li>${esc(i.name)} &times; ${i.quantity}</li>`).join("")}</ul>
         ${o.state === "placed" ? actBtn("preparing", o.order_id, "Start preparing")
           : o.state === "preparing" ? actBtn("ready", o.order_id, "Mark ready") : ""}
-      </article>`).join("")}</div>`).join("") || empty("No open orders today."));
+      </article>`).join("")}</div>`).join("") || empty("No open orders."));
 }
 async function loadWithdraw() {
   const r = await api("GET", "/menu");   // kitchen role sees all items

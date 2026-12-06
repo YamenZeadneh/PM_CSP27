@@ -358,14 +358,13 @@ def my_orders(user=Depends(require_role(Role.customer)), db: Session = Depends(g
 # FR-06: KITCHEN
 # ======================================================================================
 @app.get("/kitchen/queue")
-def kitchen_queue(user=Depends(require_role(Role.kitchen)), db: Session = Depends(get_db)):
-    today = datetime.now().date()
-    day_start = datetime(today.year, today.month, today.day)
-    orders = db.scalars(
-        select(Order).where(Order.slot_start >= day_start,
-                            Order.slot_start < day_start + timedelta(days=1),
-                            Order.state.in_([OrderState.placed, OrderState.preparing, OrderState.ready]))
-        .order_by(Order.slot_start, Order.id)).all()
+def kitchen_queue(all_dates: bool = False, user=Depends(require_role(Role.kitchen)),
+                  db: Session = Depends(get_db)):
+    query = select(Order).where(Order.state.in_([OrderState.placed, OrderState.preparing, OrderState.ready]))
+    if not all_dates:
+        day_start = datetime.combine(datetime.now().date(), datetime.min.time())
+        query = query.where(Order.slot_start >= day_start, Order.slot_start < day_start + timedelta(days=1))
+    orders = db.scalars(query.order_by(Order.slot_start, Order.id)).all()
     queue = []
     for o in orders:
         items = db.execute(                                   # item names + quantities of this order
