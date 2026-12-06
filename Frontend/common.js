@@ -4,23 +4,13 @@
 // customer.js and staff.js.
 // ======================================================================================
 // ---- element references (an element is null on the page that does not have it) ----
-const apiUrl = document.getElementById("apiUrl");
-const emailInput = document.getElementById("email");
 const slotInput = document.getElementById("slot");
 const linesDiv = document.getElementById("lines");
 const statusDiv = document.getElementById("status");
 const output = document.getElementById("output");
 
-const MAX_LINES = 5; // same limit as OrderIn.lines in main.py
+const MAX_ITEMS = 5; // maximum total quantity, enforced by the server
 const PAGE = document.body.dataset.page; // "customer" or "staff" (set on <body> of each page)
-
-// E-mail suggestions for the sign-in box (users created by the seed script)
-const datalist = document.getElementById("seedUsers");
-if (PAGE === "customer") {
-  for (let i = 1; i <= 20; i++) datalist.innerHTML += `<option value="student${i}@uni.edu">`;
-} else {
-  ["kitchen", "cashier", "manager", "admin"].forEach((r) => (datalist.innerHTML += `<option value="${r}@uni.edu">`));
-}
 
 // ======================================================================================
 // Helpers shared by every screen
@@ -51,18 +41,19 @@ function toast(msg, ok) {
 // GET requests stay silent on success (no "Done." toast every time a list loads).
 async function api(method, path, body, opts = {}) {
   try {
-    const res = await fetch(apiUrl.value + path, {
+    const res = await fetch(path, {
       method: method,
-      headers: { "Content-Type": "application/json", "X-User-Email": emailInput.value },
+      headers: { "Content-Type": "application/json", "X-CafeQuick-Request": "1" },
+      credentials: "same-origin",
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({})); // error responses are JSON too
-    output.textContent = `${method} ${path} -> HTTP ${res.status}\n` +
-      (body ? "\nRequest:\n" + JSON.stringify(body, null, 2) : "") +
-      "\n\nResponse:\n" + JSON.stringify(data, null, 2);
+    // Never copy wallet data, e-mail or pickup codes into a diagnostic panel.
+    output.textContent = method + " " + path.split("?")[0] + " -> HTTP " + res.status;
     if (!res.ok) {
+      if (res.status === 401 && me) { location.reload(); }
       const d = data.detail;   // FastAPI: string, or a list for 422 validation errors
-      toast(Array.isArray(d) ? d.map((x) => x.msg).join("; ") : d || "Request failed (HTTP " + res.status + ")", false);
+      if (!opts.quiet) toast(Array.isArray(d) ? d.map((x) => x.msg).join("; ") : d || "Request failed (HTTP " + res.status + ")", false);
     } else if (method !== "GET") {
       toast(typeof opts.ok === "function" ? opts.ok(data) : opts.ok || "Done.", true);
     }
@@ -84,10 +75,7 @@ const empty = (text) => `<p class="hint">${esc(text)}</p>`;
 
 
 // ======================================================================================
-// Accounts. Sign-in is still the simulated SSO (X-User-Email header; no passwords are
-// stored, NFR-03), but the page asks the backend who you are (GET /me), so the role and
-// the wallet balance come from the database instead of being guessed from the e-mail.
-// ======================================================================================
+// FR-01: OIDC is handled by the backend; /me reads the signed session.
 let me = null; // { id, name, email, role, balance, blocked_until, strikes_30d } after sign-in
 
 // NEW: true while the 3-strikes block (FR-09) is running
@@ -113,31 +101,25 @@ async function refreshMe() {
   renderHeader();
   if (linesDiv) renderCart(); // customer page only: the order button depends on the balance
 }
-async function signIn(email) {
-  emailInput.value = email.trim().toLowerCase();
-  const r = await api("GET", "/me");
-  if (!r.ok) {
-    emailInput.value = "";
-    sessionStorage.removeItem("cq_email");
-    if (r.status === 401) toast("No account with this e-mail.", false);
-    return;
-  }
-  // Each page accepts only its own kind of account
+async function restoreSession() {
+  const r = await api("GET", "/me", null, {quiet: true});
+  if (!r.ok) return;
   const isCustomer = r.data.role === "customer";
   if ((PAGE === "customer") !== isCustomer) {
-    emailInput.value = "";
-    toast(isCustomer ? "This is a customer account. Use the customer page (index.html)."
-                     : "This is a staff account. Use the staff page (staff.html).", false);
+    location.replace(isCustomer ? "/index.html" : "/staff.html");
     return;
   }
   me = r.data;
-  sessionStorage.setItem("cq_email", emailInput.value); // survives a page reload, not a closed tab
   $("auth").hidden = true; $("app").hidden = false; $("who").hidden = false;
   renderHeader();
   buildTabs();
+  if (isCustomer) loadReadyNotices();
 }
-function signOut() { sessionStorage.removeItem("cq_email"); location.reload(); }
-$("inForm").onsubmit = (e) => { e.preventDefault(); signIn($("email").value); };
+async function signOut() {
+  const r = await api("POST", "/auth/logout");
+  if (r.ok) location.reload();
+}
+$("inForm").onsubmit = (e) => { e.preventDefault(); location.assign("/auth/login"); };
 $("signOut").onclick = signOut;
 
 // ======================================================================================
@@ -159,7 +141,7 @@ function showTab(id) {
     const p = $("tab-" + t.id);          // null on the page that does not have this screen
     if (p) p.hidden = t.id !== id;
     const b = $("t-" + t.id);
-    if (b) b.setAttribute("aria-selected", String(t.id === id));
+    if (b) { b.setAttribute("aria-selected", String(t.id === id)); b.tabIndex = t.id === id ? 0 : -1; }
   });
   TABS.find((t) => t.id === id).load();
 }
@@ -170,6 +152,16 @@ function buildTabs() {
     .join("");
   showTab(mine[0].id);
 }
+$("tabs").addEventListener("keydown", (e) => {
+  const tabs = [...$("tabs").querySelectorAll('[role="tab"]')];
+  const index = tabs.indexOf(document.activeElement);
+  if (index < 0 || !["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
+  e.preventDefault();
+  const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 :
+    (index + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  showTab(tabs[next].dataset.tab);
+  tabs[next].focus();
+});
 $("tabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tab]");
   if (b) showTab(b.dataset.tab);
@@ -178,7 +170,11 @@ $("tabs").addEventListener("click", (e) => {
 // Customer "My orders" and the kitchen queue refresh themselves every 15 s
 setInterval(() => {
   if (document.hidden || !me) return;
-  if (activeTab === "mine") { loadMine(); refreshMe(); }
+  if (me.role === "customer") {
+    loadReadyNotices();
+    refreshMe();
+    if (activeTab === "mine") loadMine();
+  }
   if (activeTab === "kitchen") loadQueue();
 }, 15000);
 
@@ -217,5 +213,4 @@ document.addEventListener("click", async (e) => {
 
 
 // Come back signed in after a page reload
-const savedEmail = sessionStorage.getItem("cq_email");
-if (savedEmail) signIn(savedEmail);
+restoreSession();

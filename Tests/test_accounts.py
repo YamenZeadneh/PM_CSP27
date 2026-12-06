@@ -1,60 +1,86 @@
-"""
-Account tests (FR-01, FR-04, NFR-03, NFR-08). Same style as test_backend.py; fixtures are in conftest.py.
-Needs the two lines from Backend/accounts.py added at the end of Backend/main.py.
-"""
-from sqlmodel import Session
-
-from Backend import accounts
-from cafequick_db import AuditEntry, Role, User
+"""FR-01 security and wallet provisioning tests (mock provider exchange)."""
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
+from Backend import auth
+from cafequick_db import Role, User, Wallet
 from conftest import H, balance_and_ledger, make_user
 
 
-def _signup(client, email="new@uni.edu", balance=10000, name="New Student"):
-    return client.post("/signup", json={"name": name, "email": email, "initial_balance": balance})
+def mock_identity(monkeypatch, **claims):
+    async def exchange(request):
+        return {"id_token": "mock-verified-token", "userinfo": claims}
+    monkeypatch.setattr(auth.oauth.campus, "authorize_access_token", exchange)
 
 
-def test_signup_creates_customer_wallet_and_ledger_row(engine, client):
-    r = _signup(client, email="New@Uni.edu", balance=10000)
-    assert r.status_code == 201 and r.json()["email"] == "new@uni.edu"       # e-mail is lower-cased
-    me = client.get("/me", headers=H("new@uni.edu")).json()
-    assert (me["role"], me["balance"]) == ("customer", 10000)
-    assert balance_and_ledger(engine, me["id"]) == (10000, 10000)             # balance == ledger from day one
-    with Session(engine) as s:
-        assert s.query(AuditEntry).filter(AuditEntry.action == "ACCOUNT_CREATED").count() == 1
+def test_oidc_first_login_creates_customer_and_zero_wallet(engine, client, monkeypatch):
+    mock_identity(monkeypatch, sub="new-id", email="New@uni.edu", email_verified=True,
+                  name="New Student", role="admin")
+    response = client.get("/auth/callback", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/index.html"
+    me = client.get("/me").json()
+    assert (me["role"], me["email"], me["balance"]) == ("customer", "new@uni.edu", 0)
+    assert balance_and_ledger(engine, me["id"]) == (0, 0)
+    assert client.get("/auth/callback", follow_redirects=False).status_code == 303
+    with Session(engine) as db:
+        assert len(db.exec(select(User).where(User.email == "new@uni.edu")).all()) == 1
+        assert len(db.exec(select(Wallet).where(Wallet.user_id == me["id"])).all()) == 1
 
 
-def test_signup_with_zero_balance_has_no_ledger_row(engine, client):
-    assert _signup(client, balance=0).status_code == 201
-    uid = client.get("/me", headers=H("new@uni.edu")).json()["id"]
-    assert balance_and_ledger(engine, uid) == (0, 0)
+@pytest.mark.parametrize("role", list(Role))
+def test_existing_role_is_from_database(engine, client, monkeypatch, role):
+    make_user(engine, "test@uni.edu", role)
+    mock_identity(monkeypatch, sub="existing", email="test@uni.edu", email_verified=True, role="admin")
+    response = client.get("/auth/callback", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == ("/index.html" if role == Role.customer else "/staff.html")
+    assert client.get("/me").json()["role"] == role.value
 
 
-def test_signup_rejects_duplicate_bad_email_and_huge_balance(engine, client):
-    make_user(engine, "taken@uni.edu")
-    assert _signup(client, email="taken@uni.edu").status_code == 409
-    assert _signup(client, email="   ").status_code == 422                   # empty is refused
-    assert _signup(client, email="yamin@just").status_code == 201            # fake e-mails are fine (demo)
-    assert _signup(client, balance=accounts.MAX_SIGNUP_BALANCE + 1).status_code == 422
-    assert client.post("/signup", json={"name": "x", "email": "a@b.co", "initial_balance": -5}).status_code == 422
-
-
-def test_signup_cannot_choose_a_role(engine, client):
-    r = client.post("/signup", json={"name": "Evil", "email": "evil@uni.edu", "role": "admin"})
-    assert r.status_code == 201
-    assert client.get("/me", headers=H("evil@uni.edu")).json()["role"] == "customer"   # extra field ignored
-
-
-def test_self_funding_switch(engine, client, monkeypatch):
-    monkeypatch.setattr(accounts, "ALLOW_SELF_FUNDING", False)
-    assert _signup(client, balance=5000).status_code == 403
-    assert _signup(client, balance=0).status_code == 201
-
-
-def test_me_and_wallet_history(engine, client):
-    make_user(engine, "k@uni.edu", Role.kitchen)
+@pytest.mark.parametrize("email,verified", [("bad@uni.edu", False), ("bad@other.edu", True)])
+def test_untrusted_identity_denied(client, monkeypatch, email, verified):
+    mock_identity(monkeypatch, sub="bad", email=email, email_verified=verified)
+    assert client.get("/auth/callback", follow_redirects=False).status_code == 403
     assert client.get("/me").status_code == 401
-    assert client.get("/me", headers=H("k@uni.edu")).json()["role"] == "kitchen"
-    _signup(client, balance=2500)
-    hist = client.get("/wallet/history", headers=H("new@uni.edu")).json()
-    assert hist["balance"] == 2500
-    assert [(t["kind"], t["amount"], t["reference"]) for t in hist["transactions"]] == [("topup", 2500, "signup")]
+
+
+def test_failed_oidc_exchange_denied(client, monkeypatch):
+    async def reject(request):
+        raise ValueError("invalid token or state")
+    monkeypatch.setattr(auth.oauth.campus, "authorize_access_token", reject)
+    assert client.get("/auth/callback", follow_redirects=False).status_code == 401
+
+
+def test_forged_header_tampered_cookie_and_csrf_rejected(engine, client):
+    make_user(engine, "admin@uni.edu", Role.admin)
+    assert client.get("/me", headers={"X-User-Email": "admin@uni.edu"}).status_code == 401
+    assert client.get("/me", headers={"Cookie": H("admin@uni.edu")["Cookie"] + "bad"}).status_code == 401
+    assert client.post("/admin/run-uncollected-job", headers={"Cookie": H("admin@uni.edu")["Cookie"]}).status_code == 403
+    assert client.post("/signup", json={"email": "fake@uni.edu", "initial_balance": 10000}).status_code in (404, 405)
+
+
+def test_logout_clears_session(engine, client, monkeypatch):
+    mock_identity(monkeypatch, sub="student", email="student@uni.edu", email_verified=True)
+    assert client.get("/auth/callback", follow_redirects=False).status_code == 303
+    assert client.get("/me").status_code == 200
+    assert client.post("/auth/logout", headers={"X-CafeQuick-Request": "1"}).status_code == 200
+    assert client.get("/me").status_code == 401
+
+
+def test_https_session_cookie_stays_secure_with_loopback_opt_in(engine, monkeypatch):
+    monkeypatch.setattr(auth, "PUBLIC_BASE_URL", "https://cafequick.example")
+    monkeypatch.setattr(auth, "LOCAL_HTTP", True)
+    mock_identity(monkeypatch, sub="secure", email="secure@uni.edu", email_verified=True)
+
+    def get_db():
+        with Session(engine) as db:
+            yield db
+
+    app = FastAPI()
+    auth.install_auth(app, get_db)
+    with TestClient(app, base_url="https://cafequick.example") as client:
+        response = client.get("/auth/callback", follow_redirects=False)
+    assert response.status_code == 303
+    assert "secure" in response.headers["set-cookie"].lower().split("; ")[1:]

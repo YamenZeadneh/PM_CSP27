@@ -1,90 +1,54 @@
+> **Current setup:** Use [Identity setup](Identity/README.md) and the [FR acceptance guide](Tests/FR_ACCEPTANCE.md). Older setup examples and architecture diagrams below describe earlier versions of the prototype.
+
 # PM_CSP27
 CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 
 ## Code Status
 
-**Last reviewed:** 2026-12-05 (main and feature branch review against CSP_27 Brief, pp. 14–23; GitHub Actions logs checked).  
-**Overall:** Working academic prototype; not yet a verified release-ready MVP.
+**Reviewed:** 2026-12-06 — integrated MVP and NFR implementation; release acceptance remains incomplete.  
+**Scope:** Required MVP FR-01–FR-14 and FR-16 have source implementations. FR-15 (loyalty) is explicitly outside MVP. SQLite, PostgreSQL and live Keycloak/Edge checks passed. The local performance benchmark missed the course target.
 
-### Functional requirements
-
-| ID | Feature | Status |
-|---|---|---|
-| FR-01 | Sign-in and role-based access | Partial — roles implemented; OIDC and token validation missing |
-| FR-02 | Menu, prices and stock | Implemented |
-| FR-03 | Ordering and pickup slots | Partial — slot capacity and lead time implemented; working-day validation and total quantity limit need review |
-| FR-04 | Wallet payment | Implemented — integer fils and transaction ledger; PostgreSQL concurrency unverified |
-| FR-05 | Cancellation and refund | Implemented — concurrency and lock ordering need verification |
-| FR-06 | Kitchen queue and ready notification | Partial — queue and state changes implemented; notification is a log stub |
-| FR-07 | Four-digit pickup code | Implemented — attempt limiting and expiry boundary need review |
-| FR-08 | Uncollected orders | Implemented — exact cutoff and scheduler behavior need boundary tests |
-| FR-09 | Strikes and seven-day block | Implemented — concurrent block enforcement needs verification |
-| FR-10 | Stock reservation and restoration | Implemented — PostgreSQL concurrency unverified |
-| FR-11 | Daily manager report | Implemented |
-| FR-12 | Item withdrawal and refunds | Implemented — lock ordering needs verification |
-| FR-13 | Cashier wallet top-up | Partial — cashier endpoint exists; self-funding at signup must be disabled |
-| FR-14 | Dietary and allergen tags | Implemented |
-| FR-15 | Loyalty points | Deferred — Could requirement, outside MVP scope |
-| FR-16 | Audit log | Implemented |
-
-“Implemented” means present in source code, not independently verified against every acceptance criterion.
-
-### Non-functional requirements
-
-| ID | Target | Status |
-|---|---|---|
-| NFR-01 | 95% of menu/order requests under 1 s with 500 concurrent users | Not verified — load test pending |
-| NFR-02 | 99.5% availability during specified working hours | Not verified — monitoring evidence pending |
-| NFR-03 | HTTPS, OIDC-only sign-in, endpoint RBAC | Partial — role checks exist; trusted authentication and HTTPS missing |
-| NFR-04 | No high or critical OWASP Top 10 findings at release | Not verified — security assessment pending |
-| NFR-05 | Limited personal data and five-year transaction retention | Partial — retention/privacy controls pending |
-| NFR-06 | WCAG 2.1 AA | Not verified — accessibility audit pending |
-| NFR-07 | Chrome, Firefox, Safari, Edge and 360 px mobile | Not verified — compatibility tests pending |
-| NFR-08 | At least 70% backend statement coverage | Reported met — 98% in the documented local run |
-| NFR-09 | Hourly backups during opening hours; tested restore | Pending |
-| NFR-10 | One-command or one-pipeline deployment | Pending |
-
-### Pending branch progress — FR-01 / FR-13
-
-**Branch:** [`feature/fr-01-oidc`](https://github.com/YamenZeadneh/PM_CSP27/tree/feature/fr-01-oidc), reviewed code commit [`086a9b9`](https://github.com/YamenZeadneh/PM_CSP27/commit/086a9b9e95353f04c5d0f7958020dc0138264ff6). [PR #2](https://github.com/YamenZeadneh/PM_CSP27/pull/2) remains open and draft; changes are **not merged into main**. The requirement tables and release checklist below/above describe main unless explicitly stated otherwise.
-
-| Work | Branch status |
+| FR | Implementation status |
 |---|---|
-| FR-01: OIDC | Implemented using local Keycloak, Authlib authorization code + PKCE, verified identity claims and signed sessions. Mock-provider regression tests passed; real Keycloak browser flow and all-role acceptance evidence pending. |
-| FR-13: cashier-only funding | Public signup/self-funding removed; new verified customers receive zero-balance wallets. Regression tests passed; merge pending. |
-| NFR-03: identity and RBAC | Forgeable email-header login removed; DB roles, signed session expiry, same-origin CSRF header and logout implemented. Real HTTPS deployment and session revocation policy still pending. |
-| CI | GitHub Actions regression workflow added and successful on push and pull request. |
-| Deployment | Keycloak-only local Compose and dependency manifest added; full application deployment pipeline, backups and monitoring still pending. |
+| 01 | Keycloak OIDC, signed session, database roles; live Keycloak verified for all five roles |
+| 02 | Menu, pricing, stock and availability |
+| 03 | 1–5 total units, unique item lines, 15-minute grid, working days, 20-minute lead, 20 orders/slot and one active order/customer/slot |
+| 04 | Integer-fils debit and ledger in atomic transaction |
+| 05 | Timely cancellation, refund and stock restoration |
+| 06 | Kitchen queue and persistent in-app ready notice with pickup code; visible customer page polls every 15 seconds |
+| 07 | Four-digit code, cashier-only pickup, five failed attempts per order per five minutes, expiry enforced |
+| 08 | Uncollected at slot end + 20 minutes; no refund and one strike |
+| 09 | Three strikes in 30 days; seven-day block; recheck inside transaction |
+| 10 | Atomic stock reservation and restoration |
+| 11 | Daily manager report |
+| 12 | Withdrawal and refunds of placed orders |
+| 13 | Cashier-only top-up of customer wallet; no self-funding |
+| 14 | Dietary/allergen tags |
+| 15 | Deferred — Could, outside MVP |
+| 16 | Admin audit log including failed pickup attempts |
 
-**Branch test evidence:** [GitHub Actions run 47081076059](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47081076059), 2026-12-03: **51 passed, 0 failed, 94% backend statement coverage, 90 warnings** (Python 3.12; 7.93 s; SQLite; mocked OIDC exchange). Coverage: accounts 75%, auth 86%, main 98%. This supersedes the old test baseline only for this feature branch. No live OIDC or PostgreSQL concurrency evidence yet.
+**Testing (2026-12-05):** 58 passed and 94% backend statement coverage on both SQLite and PostgreSQL 17.6. Live Keycloak 26.8.2 login passed in Edge for all five roles, including first-login wallet creation and repeat login. See the [acceptance evidence](Tests/ACCEPTANCE_EVIDENCE.md) for scope, browser checks, performance and hosting.
 
-**Before merging PR #2:**
-- [x] Implement OIDC authentication and zero-balance customer provisioning on the feature branch.
-- [x] Add and pass automated regression tests, including forged header, tampered cookie and CSRF rejection.
-- [ ] Run real Keycloak browser sign-in/logout and verify all five roles and first/repeat customer logins.
-- [ ] Review identity mapping, session revocation and pilot HTTPS configuration; never deploy the known local test credentials publicly.
-- [ ] Review and merge PR #2 after acceptance; update main requirement rows/checklist and replace obsolete authentication documentation.
+**Decisions requiring TA confirmation:** five total units (not five different products); Sunday–Thursday default working days (configurable via CAFEQUICK_WORKING_DAYS, Python weekday numbers); in-app ready notification rather than browser push/email; existing refund of expired placed/preparing orders; pickup attempt throttling. PostgreSQL now uses a shared placement gate and per-slot advisory locks, with an exclusive gate for other business mutations. Performance target remains unmet. SQLite lock is single-process only.
 
-### Remaining work (priority order)
+### Non-functional requirements — 2026-12-06
 
-- [ ] **P0 — Identity:** integrate an OpenID Connect test provider (e.g. Keycloak), validate tokens server-side, and remove trust in the caller-supplied `X-User-Email` header. See [Backend/main.py](Backend/main.py).
-- [ ] **P0 — Wallet:** disable signup self-funding by default; allow funding only through the cashier workflow. See [Backend/accounts.py](Backend/accounts.py).
-- [ ] **P0 — Database integrity:** use PostgreSQL for integration testing; fix inconsistent item/wallet/order lock ordering across ordering, cancellation, withdrawal and expiry refunds; test deadlock handling and ledger reconciliation.
-- [ ] **P0 — Concurrency evidence:** separately test the last slot place, last stock unit, simultaneous spending from the same wallet, and competing state transitions on PostgreSQL. Assert expected success/conflict responses and no unexpected server errors.
-- [ ] **P1 — Business rules:** validate working days, clarify the 1–5 items rule with the TA and enforce the agreed interpretation; test exact time boundaries, prevent late pickup, and confirm the extra placed/preparing timeout-refund policy with the TA.
-- [ ] **P1 — Ready notifications:** deliver a customer-facing ready notice with access to the pickup code; add delivery tests.
-- [ ] **P1 — Security:** limit incorrect pickup-code attempts, enable HTTPS, complete the OWASP checklist, and verify role separation and privacy/retention controls.
-- [ ] **P1 — Configuration:** version slot length/capacity, lead and cancellation times, grace period, strike thresholds and menu configuration (PMP 14); avoid duplicated rule constants in frontend/backend.
-- [ ] **P1 — Performance:** run a 500-concurrent-user peak-load test; record p95, error rate and results of any optimization. Run the usability test with at least five participants (ordering under one minute), and retain accessibility/browser evidence.
-- [ ] **P1 — Deployment and operations:** provide reproducible one-command/pipeline deployment to a test server, hourly backup and tested restore, monitoring, rollback and pilot evidence.
-- [ ] **P2 — Evidence and documentation:** rerun tests after changes; update requirements traceability, diagrams/ADRs, test report and defect log, and record AI use in the required appendix. Review actual PMP and sprint evidence separately.
+| NFR | Status and evidence |
+|---|---|
+| 01 | **FAIL:** PostgreSQL shared/per-slot locking and batched queries implemented. Latest CI benchmark: 500/500 successes each, but p95 menu 2.122 s and order 5.079 s; zero requests below one second in that run. Target <1 s remains unmet. |
+| 02 | **Partial:** DB readiness and independent HTTPS monitor/report implemented. No measured 99.5% pilot availability yet. |
+| 03 | **Partial:** live local Keycloak/RBAC passed; CI reverse-proxy HTTPS with trusted local CA and HSTS passed. Actual hosted HTTPS/provider configuration and session revocation pending. |
+| 04 | **Partial:** dependency audit and Bandit passed; CSP, no-store, anti-framing and privacy safeguards added. Full authenticated OWASP release assessment pending. |
+| 05 | **Partial:** privacy notice, diagnostic payload removal and append-only finance ledger guard verified by CI; university retention/privacy and backup policy approval pending. |
+| 06 | **Partial:** keyboard, reflow and focus improvements; automated axe checks passed after slot accessible-name fix (56 browser/viewport/screen checks, zero reported violations). Manual WCAG 2.1 AA review still required. |
+| 07 | **Partial:** real Edge acceptance previously passed; Chrome, Edge, Firefox and WebKit engine passed automated page/reflow checks at 360/1280 px in CI. Actual Safari and final cross-browser acceptance pending. |
+| 08 | **PASS:** SQLite 62 tests / 93.95% and PostgreSQL 62 tests / 95.16% statement coverage. |
+| 09 | **Partial:** hourly backup implementation and controlled backup/restore CI passed; pilot hourly schedule evidence and off-host protection pending. |
+| 10 | **PASS (controlled deployment):** one-command Docker Compose build/start, TLS readiness and restore verified in GitHub Actions. No external host provisioned. |
 
-### Verification baseline
+[Full NFR acceptance and operational guide](Operations/NFR_ACCEPTANCE.md) · [Regression and deployment CI](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47657343386) · [Load benchmark](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47657487316) · [Latest complete CI evidence](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47657896712).
 
-- Last documented test run: **2026-11-20 — 46 passed, 0 failed; 98% backend statement coverage** (SQLite).
-- Existing concurrency test uses 30 customers in a single-process SQLite setup; it is not PostgreSQL or 500-user performance evidence.
-- This review inspected source and existing test documentation; it did not independently execute the application or test suite.
-- Update this section after each requested push review: compare changed code against the brief, revise requirement statuses and checklist, and record the latest verified test results/date. Do not mark planned or untested capabilities as verified.
+**Release blockers:** performance, measured availability, hosted HTTPS/provider, authenticated OWASP sign-off, university privacy-policy approval, manual accessibility and Safari testing, off-host protected backups and pilot evidence. Merging source code does not constitute release acceptance.
 
 ---
 
@@ -98,7 +62,7 @@ Contents: [Code Status](#code-status) | 1 Run locally | 2 Project in 5 lines | 3
 
 تم إنجاز النسخة الحالية من **CafeQuick**، وتشمل واجهة الزبون والموظفين، والـ API، وإدارة الطلبات والمخزون والمحفظة، وأدوار المستخدمين، وتقارير الإدارة وسجل التدقيق، بالإضافة إلى الاختبارات والتوثيق. نتائج آخر تشغيل للاختبارات موضحة أدناه.
 
-**ملاحظة مهمة:** اكتمال النسخة الأكاديمية لا يعني جاهزيتها للنشر التجاري أو الإنتاجي. القيود والتكاملات غير المنجزة موثقة بالتفصيل في القسم **12. Known limitations and gaps vs the brief**، وأهمها أن تسجيل الدخول تجريبي وليس OIDC فعلياً، وأن اختبار التزامن على PostgreSQL لم يُنفذ بعد.
+**ملاحظة:** راجع قسم Code Status في بداية الملف لنتائج فرع OIDC الحالية، ودليل Identity لتشغيله.
 
 ### 1.1 المتطلبات
 
@@ -388,13 +352,13 @@ Objective 3 ("simulated week") is proven by the job tests and the admin "run job
 These are limitations of the current prototype. A passing test suite does not mean these operational or integration requirements are complete.
 
 ### Security and identity
-- **Authentication is simulated, not secure SSO:** the API trusts the caller-supplied `X-User-Email` header. A client can forge it. University OpenID Connect (OIDC), token validation and server-side identity derivation are not implemented. Do not expose this prototype to untrusted users.
+- **Authentication:** Live Keycloak simulates campus identity. Integration with the university provider and hosted HTTPS remain open.
 - **Transport security is not configured:** local development uses HTTP. TLS/reverse-proxy configuration is still required for a real deployment.
 - **Security assurance is incomplete:** no documented OWASP Top 10 assessment or penetration test has been completed (NFR-04).
 
 ### Database and concurrency
 - SQLite ignores `SELECT ... FOR UPDATE`. The development/test implementation now serializes SQLite order-placement transactions with a process-local lock. This protects the current single-process test setup only; it is not a distributed or multi-worker lock.
-- PostgreSQL uses a transaction-scoped advisory lock for slot capacity, but the concurrency suite has **not yet been run against PostgreSQL**. PostgreSQL behavior for slot capacity, stock reservation and wallet debit remains unverified.
+- PostgreSQL uses a shared transaction-scoped advisory lock for business writes. The PostgreSQL regression suite passed, including slot, stock and wallet concurrency checks. The local 500-request load benchmark missed the latency target.
 - SQLite is the default local/test database. PostgreSQL is the intended pilot database; production migration, backup and restore procedures still need verification.
 - The slot capacity (20) is duplicated in backend and frontend code and should eventually be moved to shared configuration/API data.
 

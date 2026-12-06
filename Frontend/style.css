@@ -146,3 +146,17 @@ button.ghost.light:hover { background: rgba(255,255,255,.15); }
 .tx li { display: flex; justify-content: space-between; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .tx small { display: block; color: var(--muted); font-size: 12px; }
 #auth[hidden], #app[hidden], form[hidden] { display: none; }
+
+/* NFR-06 / NFR-07: 320px reflow, 360px mobile, keyboard focus and long labels. */
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid #17241f; outline-offset: 3px; box-shadow: 0 0 0 2px #fff; }
+main, .panel, .main, .cart, .card, .line, .row { min-width: 0; }
+.card, .nm, .who, .chip, .hint { overflow-wrap: anywhere; }
+@media (max-width: 440px) {
+  .menu { grid-template-columns: minmax(0, 1fr); }
+  .line { grid-template-columns: minmax(0, 1fr) auto; }
+  .line .nm { grid-column: 1 / -1; }
+  .row { flex-wrap: wrap; }
+  .bar { flex-wrap: wrap; font-size: 14px; padding: 8px 12px; }
+  main { padding-bottom: 110px; }
+}
