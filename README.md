@@ -16,50 +16,22 @@ start with a 50 JD wallet.
 
 ## Code Status
 
-**Reviewed:** 2026-12-06 — integrated MVP and NFR implementation; release acceptance remains incomplete.  
-**Scope:** Required MVP FR-01–FR-14 and FR-16 have source implementations. FR-15 (loyalty) is explicitly outside MVP. SQLite, PostgreSQL and live Keycloak/Edge checks passed. The local performance benchmark missed the course target.
+The remaining pilot acceptance checks are listed below.
 
-| FR | Implementation status |
+| NFR | Open check |
 |---|---|
-| 01 | Keycloak OIDC, signed session, database roles; live Keycloak verified for all five roles |
-| 02 | Menu, pricing, stock and availability |
-| 03 | 1–5 total units, unique item lines, 15-minute grid, working days, 20-minute lead, 20 orders/slot and one active order/customer/slot |
-| 04 | Integer-fils debit and ledger in atomic transaction |
-| 05 | Timely cancellation, refund and stock restoration |
-| 06 | Kitchen queue and persistent in-app ready notice with pickup code; visible customer page polls every 15 seconds |
-| 07 | Four-digit code, cashier-only pickup, five failed attempts per order per five minutes, expiry enforced |
-| 08 | Uncollected at slot end + 20 minutes; no refund and one strike |
-| 09 | Three strikes in 30 days; seven-day block; recheck inside transaction |
-| 10 | Atomic stock reservation and restoration |
-| 11 | Daily manager report |
-| 12 | Withdrawal and refunds of placed orders |
-| 13 | Cashier-only top-up of customer wallet; no self-funding |
-| 14 | Dietary/allergen tags |
-| 15 | Deferred — Could, outside MVP |
-| 16 | Admin audit log including failed pickup attempts |
+| 01 | Meet the p95 target below 1 second at 500 concurrent users. The recorded CI run measured 2.122 s for menu requests and 5.079 s for order requests. |
+| 02 | Measure 99.5% pilot availability. |
+| 03 | Verify pilot identity-provider configuration and session revocation. |
+| 04 | Complete the authenticated OWASP assessment. |
+| 05 | Obtain university approval for privacy, retention, and backup policies. |
+| 06 | Complete the manual WCAG 2.1 AA review. |
+| 07 | Verify Safari and complete the cross-browser acceptance checks. |
+| 09 | Verify hourly backups in the pilot and off-host backup protection. |
 
-**Testing (2026-12-05):** 58 passed and 94% backend statement coverage on both SQLite and PostgreSQL 17.6. Live Keycloak 26.8.2 login passed in Edge for all five roles, including first-login wallet creation and repeat login. See the [acceptance evidence](Tests/ACCEPTANCE_EVIDENCE.md) for scope, browser checks, performance and hosting.
+**TA decisions to confirm** include the five-unit order cap, Sunday–Thursday service days, in-app pickup notifications, refunds for expired placed or preparing orders, and pickup-code retry limits.
 
-**Decisions requiring TA confirmation:** five total units (not five different products); Sunday–Thursday default working days (configurable via CAFEQUICK_WORKING_DAYS, Python weekday numbers); in-app ready notification rather than browser push/email; existing refund of expired placed/preparing orders; pickup attempt throttling. PostgreSQL now uses a shared placement gate and per-slot advisory locks, with an exclusive gate for other business mutations. Performance target remains unmet. SQLite lock is single-process only.
-
-### Non-functional requirements — 2026-12-06
-
-| NFR | Status and evidence |
-|---|---|
-| 01 | **FAIL:** PostgreSQL shared/per-slot locking and batched queries implemented. Latest CI benchmark: 500/500 successes each, but p95 menu 2.122 s and order 5.079 s; zero requests below one second in that run. Target <1 s remains unmet. |
-| 02 | **Partial:** DB readiness and independent HTTPS monitor/report implemented. No measured 99.5% pilot availability yet. |
-| 03 | **Partial:** live local Keycloak/RBAC passed; CI reverse-proxy HTTPS with trusted local CA and HSTS passed. Actual hosted HTTPS/provider configuration and session revocation pending. |
-| 04 | **Partial:** dependency audit and Bandit passed; CSP, no-store, anti-framing and privacy safeguards added. Full authenticated OWASP release assessment pending. |
-| 05 | **Partial:** privacy notice, diagnostic payload removal and append-only finance ledger guard verified by CI; university retention/privacy and backup policy approval pending. |
-| 06 | **Partial:** keyboard, reflow and focus improvements; automated axe checks passed after slot accessible-name fix (56 browser/viewport/screen checks, zero reported violations). Manual WCAG 2.1 AA review still required. |
-| 07 | **Partial:** real Edge acceptance previously passed; Chrome, Edge, Firefox and WebKit engine passed automated page/reflow checks at 360/1280 px in CI. Actual Safari and final cross-browser acceptance pending. |
-| 08 | **PASS:** SQLite 62 tests / 93.95% and PostgreSQL 62 tests / 95.16% statement coverage. |
-| 09 | **Partial:** hourly backup implementation and controlled backup/restore CI passed; pilot hourly schedule evidence and off-host protection pending. |
-| 10 | **PASS (controlled deployment):** one-command Docker Compose build/start, TLS readiness and restore verified in GitHub Actions. No external host provisioned. |
-
-[Full NFR acceptance and operational guide](Operations/NFR_ACCEPTANCE.md) · [Regression and deployment CI](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47657343386) · [Load benchmark](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47657487316) · [Latest complete CI evidence](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47657896712).
-
-**Release blockers:** performance, measured availability, hosted HTTPS/provider, authenticated OWASP sign-off, university privacy-policy approval, manual accessibility and Safari testing, off-host protected backups and pilot evidence. Merging source code does not constitute release acceptance.
+[Acceptance evidence](Tests/ACCEPTANCE_EVIDENCE.md) · [NFR acceptance guide](Operations/NFR_ACCEPTANCE.md) · [CI load benchmark](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47657487316)
 
 ---
 
@@ -73,7 +45,7 @@ Contents: [Code Status](#code-status) | 1 Run locally | 2 Project in 5 lines | 3
 
 تم إنجاز النسخة الحالية من **CafeQuick**، وتشمل واجهة الزبون والموظفين، والـ API، وإدارة الطلبات والمخزون والمحفظة، وأدوار المستخدمين، وتقارير الإدارة وسجل التدقيق، بالإضافة إلى الاختبارات والتوثيق. نتائج آخر تشغيل للاختبارات موضحة أدناه.
 
-**ملاحظة:** راجع قسم Code Status في بداية الملف لنتائج فرع OIDC الحالية، ودليل Identity لتشغيله.
+**ملاحظة:** راجع [دليل Identity](Identity/README.md) لإعداد تسجيل الدخول محلياً.
 
 ### 1.1 المتطلبات
 
