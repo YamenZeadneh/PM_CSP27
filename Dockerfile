@@ -9,4 +9,4 @@ COPY Frontend Frontend
 COPY Operations Operations
 USER cafequick
 EXPOSE 8000
-CMD ["python", "-m", "uvicorn", "Backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log"]
+CMD ["sh", "-ec", "if [ \"$CAFEQUICK_DEMO_MENU\" = 1 ]; then python Operations/initialize.py; fi; exec python -m uvicorn Backend.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*' --no-access-log"]
