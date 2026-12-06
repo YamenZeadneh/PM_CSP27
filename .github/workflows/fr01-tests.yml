@@ -110,3 +110,45 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - name: 500 concurrent menu and order requests (local ASGI benchmark)
         run: python Tests/load_benchmark.py
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt pip-audit bandit
+      - run: python -m pip_audit -r requirements.txt
+      - run: bandit -r Backend -ll
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SESSION_SECRET: local-ci-browser-session-only-not-a-real-secret
+      CAFEQUICK_LOCAL_HTTP: '1'
+      PUBLIC_BASE_URL: http://127.0.0.1:8000
+      OIDC_ISSUER: http://localhost:8080/realms/cafequick
+      DATABASE_URL: sqlite:////tmp/cafequick-browser-ci.db
+      TZ: Asia/Amman
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt playwright
+      - run: python -m playwright install --with-deps firefox webkit
+      - run: python -m playwright install chrome msedge
+      - run: npm install --no-save --no-package-lock axe-core
+      - name: Start synthetic-data app and run browser audit
+        run: |
+          python Database/cafequick_db.py
+          python -m uvicorn Backend.main:app --host 127.0.0.1 --port 8000 > /tmp/cafequick-app.log 2>&1 &
+          APP_PID=$!
+          trap 'kill "$APP_PID" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/healthz; then break; fi
+            sleep 1
+          done
+          python Tests/browser_nfr.py
