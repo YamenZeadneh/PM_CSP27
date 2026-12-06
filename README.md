@@ -1,4 +1,4 @@
-> **Current setup:** Use [Identity setup](Identity/README.md) and the [FR acceptance guide](Tests/FR_ACCEPTANCE.md). Older setup examples and architecture diagrams below describe earlier versions of the prototype.
+> **Quick start:** Use the [live course demo](#live-course-demo) for the presentation. [Run locally](#1-تشغيل-المشروع) to work on the code, and use the [Identity guide](Identity/README.md) for local Keycloak setup.
 
 # PM_CSP27
 CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
@@ -13,6 +13,9 @@ to return to the sign-in form.
 
 Select **Create account** to register a new customer. New demo customers also
 start with a 50 JD wallet.
+
+Render serves the app from GitHub `main`. To publish a code update, push it to
+`main`, then select **Manual Deploy → Deploy latest commit** in Render.
 
 ## Code Status
 
@@ -41,111 +44,44 @@ Contents: [Code Status](#code-status) | 1 Run locally | 2 Project in 5 lines | 3
 
 ## 1. تشغيل المشروع
 
-<badge>حالة المشروع: مكتمل كنموذج أولي أكاديمي</badge>
+### 1.1 النسخة المنشورة
 
-تم إنجاز النسخة الحالية من **CafeQuick**، وتشمل واجهة الزبون والموظفين، والـ API، وإدارة الطلبات والمخزون والمحفظة، وأدوار المستخدمين، وتقارير الإدارة وسجل التدقيق، بالإضافة إلى الاختبارات والتوثيق. نتائج آخر تشغيل للاختبارات موضحة أدناه.
+افتح [نسخة العرض](https://cafequick-csp27.onrender.com/) واستخدم [حسابات الديمو](#live-course-demo). يتم تشغيل الواجهة والـAPI من نفس الرابط.
 
-**ملاحظة:** راجع [دليل Identity](Identity/README.md) لإعداد تسجيل الدخول محلياً.
+### 1.2 التشغيل المحلي على Windows
 
-### 1.1 المتطلبات
+تحتاج Python وDocker مع Docker Compose لتشغيل Keycloak محلياً. من مجلد المشروع، شغّل الأوامر التالية في PowerShell:
 
-- Python 3.10 أو أحدث.
-- نفّذ الأوامر من المجلد الرئيسي للمشروع:
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+docker compose -f Identity/compose.yaml up -d
 
-```bash
-python -m pip install fastapi uvicorn pydantic sqlalchemy sqlmodel apscheduler pytest pytest-cov httpx
+$env:DATABASE_URL = 'sqlite:///cafequick_test.db'
+if (-not (Test-Path .\cafequick_test.db)) {
+    .\.venv\Scripts\python.exe Database/cafequick_db.py
+}
+$env:SESSION_SECRET = (.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))")
+$env:CAFEQUICK_LOCAL_HTTP = '1'
+$env:PUBLIC_BASE_URL = 'http://localhost:8000'
+$env:OIDC_ISSUER = 'http://localhost:8080/realms/cafequick'
+
+.\.venv\Scripts\python.exe -m uvicorn Backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-على Linux أو WSL، يمكن استخدام `python3` بدلاً من `python` إذا كان هذا هو اسم أمر Python المتاح.
+افتح [http://localhost:8000/](http://localhost:8000/) بعد بدء Keycloak. يقدّم FastAPI الواجهة والـAPI معاً. إعادة تشغيل أمر إضافة البيانات التجريبية على قاعدة موجودة تعيد إنشاء جداولها. لتشغيل المشروع على Linux أو macOS، راجع [دليل Identity](Identity/README.md).
 
-### 1.2 إنشاء قاعدة البيانات التجريبية
+### 1.3 مسار العرض
 
-لإنشاء قاعدة البيانات وإضافة البيانات التجريبية:
+هذه الخطوات للنسخة المنشورة.
 
-```bash
-python Database/cafequick_db.py
-```
+1. سجّل الدخول بحساب الزبون `student1@uni.edu` أو أنشئ حساب زبون جديداً في النسخة المنشورة. اختر صنفاً وموعد استلام متاحاً وأرسل الطلب.
+2. اضغط **Switch account** وسجّل الدخول بحساب المطبخ `kitchen@uni.edu`. اختر **Start preparing** ثم **Mark ready** للطلب.
+3. ارجع إلى حساب الزبون وافتح **My orders** للحصول على رقم الطلب ورمز الاستلام المكوّن من أربعة أرقام.
+4. سجّل الدخول بحساب الكاشير `cashier@uni.edu`، وأدخل رقم الطلب والرمز في **Hand over order**.
+5. سجّل الدخول بحساب المدير `manager@uni.edu`، وافتح التقرير حسب تاريخ الاستلام. يظهر الطلب تحت **Collected** ويدخل مبلغه في الإيرادات.
 
-- ينشئ الأمر ملف `cafequick_test.db` ويضيف بيانات تجريبية للمستخدمين والموظفين والأصناف والطلبات.
-- **تنبيه:** إعادة تشغيله تعيد تهيئة قاعدة البيانات وقد تحذف البيانات الموجودة فيها.
-- ملف قاعدة البيانات محلي ومضاف إلى `.gitignore`؛ لا ترفع قاعدة بياناتك المحلية إلى GitHub.
-
-### 1.3 تشغيل الخادم الخلفي (Backend)
-
-```bash
-python -m uvicorn Backend.main:app --reload
-```
-
-- شغّل الأمر من المجلد الرئيسي للمشروع.
-- توثيق الـ API متاح عبر: http://127.0.0.1:8000/docs
-- في إعداد التشغيل الحالي، استخدم عاملاً واحداً لـ Uvicorn بسبب تشغيل المجدول داخل عملية الـ API.
-
-### 1.4 تشغيل الواجهة الأمامية (Frontend)
-
-افتح نافذة Terminal ثانية:
-
-```bash
-cd Frontend
-python -m http.server 5500
-```
-
-ثم افتح:
-
-- واجهة الزبون: http://localhost:5500
-- واجهة الموظفين: http://localhost:5500/staff.html
-
-استخدم `localhost` أو `127.0.0.1`. إذا لم تظهر تغييرات الواجهة، حدّث الصفحة باستخدام `Ctrl+F5`.
-
-### 1.5 تشغيل الاختبارات ونتائجها
-
-من المجلد الرئيسي للمشروع:
-
-```bash
-python -m pytest Tests --cov=Backend --cov-report=term-missing
-```
-
-**آخر نتيجة موثقة لتشغيل الاختبارات:**
-
-| المؤشر | النتيجة |
-|---|---:|
-| الاختبارات الناجحة | 46 |
-| الاختبارات الفاشلة | 0 |
-| تغطية Backend الإجمالية | 98% |
-| التغطية في `Backend/main.py` | 98% |
-| التغطية في `Backend/accounts.py` | 96% |
-
-هذه النتائج تخص تشغيل الاختبارات بتاريخ 20-11-2026. أعد تشغيل الأمر بعد أي تعديل على الكود. نجاح اختبارات SQLite لا يُعد إثباتاً لاكتمال اختبار التزامن على PostgreSQL.
-
-### 1.6 هيكلية المشروع
-
-```
-PM_CSP27/
-  Backend/
-    main.py
-    accounts.py
-  Database/
-    cafequick_db.py
-  Frontend/
-    index.html
-    staff.html
-    common.js
-    customer.js
-    staff.js
-    style.css
-  Tests/
-    conftest.py
-    test_backend.py
-    test_accounts.py
-```
-
-### 1.7 مسار تجربة النظام
-
-1. أنشئ قاعدة البيانات التجريبية وشغّل الـ Backend والـ Frontend.
-2. سجّل الدخول بحساب الزبون `student1@uni.edu`، ثم اختر صنفاً وموعد استلام وأرسل الطلب.
-3. افتح صفحة الموظفين بحساب `kitchen@uni.edu`، وانقل الطلب إلى حالتي `preparing` ثم `ready`.
-4. ارجع إلى حساب الزبون لعرض رمز الاستلام المكوّن من أربعة أرقام.
-5. استخدم حساب الكاشير `cashier@uni.edu` للتحقق من الرمز وتسليم الطلب.
-
+---
 
 ## 2. Project in 5 lines
 
@@ -153,7 +89,7 @@ PM_CSP27/
 - Kitchen sees a queue by slot; cashier hands over against a 4-digit code and tops up wallets; manager sees a daily report; admin sees the audit log.
 - Rules that cost money or fairness (slot capacity, stock, wallet, refunds, strikes) are enforced in the back end inside one database transaction, never only in the browser.
 - Stack: FastAPI (Python) + SQLModel/SQLAlchemy + SQLite (dev/tests) or PostgreSQL (pilot) + plain HTML/CSS/JavaScript + APScheduler + pytest.
-- Sign-in is simulated SSO (e-mail in the `X-User-Email` header). No passwords exist.
+- The hosted demo uses email and password with a signed session. Local Keycloak provides a separate OIDC test setup.
 
 ---
 
@@ -164,10 +100,11 @@ Three tiers: browser front end -> REST API (modular monolith, one deployable) ->
 | File | Responsibility |
 |---|---|
 | `Database/cafequick_db.py` | Tables (SQLModel), CHECK constraints, partial unique index, engine (`DATABASE_URL` env var, default SQLite), seed data |
-| `Backend/main.py` | App, CORS, `get_db`, `current_user`, `require_role`, `_audit`, all endpoints, `_refund_order`, `mark_uncollected_orders`, scheduler |
-| `Backend/accounts.py` | `/signup`, `/me`, `/wallet/history` via `make_accounts_router` (a factory, avoids circular import with main.py) |
+| `Backend/main.py` | FastAPI and same-origin static files, business endpoints, role checks and the uncollected-order scheduler |
+| `Backend/auth.py` | Demo and local account sign-in, registration, OIDC and signed sessions |
+| `Backend/accounts.py` | `/me` account details and customer-only `/wallet/history` |
 | `Frontend/common.js` | `api()` request helper, sign-in, tabs per role, one delegated click listener, 15 s auto-refresh |
-| `Frontend/customer.js` | Slots, menu, cart, my orders, wallet, sign-up |
+| `Frontend/customer.js` | Slots, menu, cart, my orders and wallet |
 | `Frontend/staff.js` | Kitchen queue, withdraw, cashier, report, stock editor, audit, job button |
 | `Tests/conftest.py` | Temp DB per test, frozen clock (`CLOCK`, `FakeDatetime`), helpers (`make_user`, `make_item`, `add_order`, `balance_and_ledger`) |
 | `Tests/test_backend.py`, `Tests/test_accounts.py` | Requirement-named tests |
@@ -181,7 +118,7 @@ User 1-0..1 Wallet; Wallet 1-* WalletTransaction (ledger); User 1-* Order; Order
 
 | Rule | Brief | Enforced in | Proven by |
 |---|---|---|---|
-| 1 to 5 lines, qty 1 to 5 | FR-03 | `OrderIn`/`LineIn` (Pydantic) + DB CHECK `qty_1_to_5` | `test_more_than_5_lines_rejected`, `test_quantity_above_5_is_422` |
+| 1–5 total units across distinct menu items | FR-03 | `OrderIn`/`LineIn` plus database quantity checks | `test_more_than_5_lines_rejected` and the order validation tests |
 | Slot on 15-min grid, 08:00 to 14:45 start | FR-03 | `place_order` | `test_invalid_slot_is_422` |
 | At least 20 min ahead | FR-03 | `place_order` | `test_slot_less_than_20_minutes_ahead_is_422` |
 | Max 20 orders per slot | FR-03 | `place_order` count + PG advisory lock | `test_slot_capacity_is_20_objective2` |
@@ -189,7 +126,7 @@ User 1-0..1 Wallet; Wallet 1-* WalletTransaction (ledger); User 1-* Order; Order
 | Pay from wallet, never below 0 | FR-04 | `place_order` + CHECK `wallet_non_negative` | `test_wallet_never_below_zero_...` |
 | Stock reserved at order, released at cancel | FR-10 | `place_order`, `_refund_order` + CHECK `stock_non_negative` | `test_stock_is_never_oversold_objective2`, cancel tests |
 | Cancel until 15 min before slot, only if `placed` | FR-05 | `cancel_order` | `test_cancel_before_window_...`, `test_cancel_after_window_is_409` |
-| Kitchen placed -> preparing -> ready, customer notified | FR-06 | `_kitchen_transition` (notify is a log stub) | `test_kitchen_flow_and_pickup_code` |
+| Kitchen placed -> preparing -> ready, customer notified | FR-06 | `_kitchen_transition` and `ready_notifications` | `test_kitchen_flow_and_pickup_code` |
 | Pickup needs correct 4-digit code, cashier only | FR-07 | `pickup_order` (`compare_digest`) | same test |
 | Ready order, slot_start + 35 min passed -> uncollected, no refund, strike | FR-08 | `mark_uncollected_orders` | `test_uncollected_orders_get_strike_...` |
 | 3 strikes in 30 days -> blocked 7 days | FR-09 | `mark_uncollected_orders`, checked in `place_order` | same, `test_two_strikes_do_not_block`, `test_old_strikes_...` |
@@ -206,10 +143,10 @@ The 35 minutes = 15-minute slot length + 20-minute grace. Know this number.
 
 ## 5. Walkthrough of place_order (the core of the project)
 
-1. `require_role(customer)`: 401 if header missing/unknown, 403 if not a customer.
-2. Cheap checks outside the transaction: 20 minutes ahead, grid and hours, not blocked.
-3. `with db.begin()`: everything below commits together or rolls back together. Raising `HTTPException` rolls back.
-4. PostgreSQL only: `pg_advisory_xact_lock(slot timestamp)` serializes orders for the same slot, so two requests cannot both read "19 orders".
+1. `require_role(customer)`: 401 without a valid session, 403 for a signed-in account without the customer role.
+2. Cheap checks outside the transaction: working day, grid and service hours. Lead time and block status are checked inside the transaction.
+3. `business_transaction(db, slot=s)` starts the transaction. An exception rolls back related writes.
+4. PostgreSQL takes a shared business-write lock and an exclusive advisory lock for the pickup slot. SQLite serializes writes within one process.
 5. Count non-cancelled orders in slot (>= 20 -> 409). Count customer's orders in slot (-> 409).
 6. For each line, in `item_id` order: `SELECT ... FOR UPDATE` the item, check available and stock, decrement, add price x qty to total. Sorted order prevents deadlocks.
 7. Lock wallet row, check balance (-> 402), subtract, add ledger row (kind payment, negative).
@@ -257,33 +194,29 @@ Why `current_user` calls `db.commit()`: its SELECT auto-starts a transaction on 
 
 ## 8. Accounts and roles
 
-Sign-in is a simulated single sign-on (NFR-03): the page sends the e-mail in the `X-User-Email` header and the backend looks it up. No password exists anywhere. The real system would use the university OpenID Connect provider (Keycloak is the planned test provider).
+Use the [demo credentials](#live-course-demo) on the hosted site. CafeQuick opens the customer or staff page based on the account role and enforces role permissions on the server.
 
-Each page accepts only its own kind of account. A staff account on `index.html`, or a customer account on `staff.html`, is refused with a message.
+| Role | What to show |
+|---|---|
+| Customer | Place and cancel orders, view pickup codes and wallet history |
+| Kitchen | View open orders by pickup date and time, prepare orders, mark them ready and withdraw items |
+| Cashier | Confirm handover with the order ID and pickup code, or top up a customer wallet |
+| Manager | View daily order counts, revenue and Top items, or manage menu and stock |
+| Admin | View the audit log and run the uncollected-order job |
 
-| E-mail | Role | Page | Notes |
-|---|---|---|---|
-| `student1@uni.edu` to `student20@uni.edu` | customer | `index.html` | Wallets start with 50, 75 or 100 JD. |
-| `student20@uni.edu` | customer | `index.html` | Wallet is 0 JD, used for "insufficient balance" tests. |
-| `student10@uni.edu` | customer | `index.html` | Blocked for 7 days (three strikes), used for FR-09 tests. |
-| `kitchen@uni.edu` | kitchen | `staff.html` | Queue by slot, preparing, ready, withdraw an item. |
-| `cashier@uni.edu` | cashier | `staff.html` | Hand over by pickup code, wallet top-up. |
-| `manager@uni.edu` | manager | `staff.html` | Daily report, menu stock. |
-| `admin@uni.edu` | admin | `staff.html` | Audit log, run the uncollected-orders job by hand. |
-
-Staff accounts exist only in the seed data. Sign-up creates customers only (role is not read from the request body).
-
-Warning: letting a customer pick their own opening balance (max 100 JD) is a demo feature and contradicts FR-13 (only a cashier loads wallets). Controlled by `ALLOW_SELF_FUNDING` in `Backend/accounts.py`; `False` = only 0 JD accepted.
+**Create account** creates a customer. Hosted demo customers receive a fixed 50 JD opening credit once. Staff do not receive wallets. The separate local Keycloak setup provides [OIDC test identities](Identity/README.md).
 
 ---
 
 ## 9. REST API
 
-All endpoints except `/signup` need the `X-User-Email` header. Interactive docs: `http://127.0.0.1:8000/docs`. Errors: 401 unknown user, 403 wrong role or rule (blocked, wrong code), 404 missing, 409 state/capacity/stock conflict, 402 insufficient balance, 422 validation.
+Business endpoints require the signed session cookie. Send `X-CafeQuick-Request: 1` for authenticated writes and demo credential submissions. The route table below is the API reference.
 
 | Method and path | Role | Requirement | What it does |
 |---|---|---|---|
-| `POST /signup` | public | FR-01, FR-04 | Create a customer account with an opening balance. |
+| `POST /auth/demo/login` | public in hosted demo | FR-01 | Sign in with an email and password. |
+| `POST /auth/local/register` | public in hosted demo and loopback development | FR-01 | Create a customer account and start a session. |
+| `POST /auth/logout` | signed in | FR-01 | Clear the session. |
 | `GET /me` | any | FR-01 | Name, role, wallet balance, block status, strikes in 30 days. |
 | `GET /wallet/history` | customer | FR-04 | Balance and the last 30 ledger rows. |
 | `GET /menu` | any | FR-02, FR-14 | Customers see available items in stock. Kitchen, manager and admin see all. |
@@ -291,20 +224,20 @@ All endpoints except `/signup` need the `X-User-Email` header. Interactive docs:
 | `PUT /menu/{id}` | manager | FR-02 | Edit name, price, tags; can re-enable but not hide an item. |
 | `PUT /menu/{id}/stock` | manager | FR-02 | Set today's stock. |
 | `POST /menu/{id}/withdraw` | kitchen | FR-12 | Withdraw an item, refund orders not yet being prepared. |
-| `GET /slots` | any | FR-03 | The 28 pickup slots with taken and remaining places. |
+| `GET /slots?day=YYYY-MM-DD` | signed in | FR-03 | Pickup times, capacity and booking availability for the chosen working day. |
 | `POST /orders` | customer | FR-03, FR-04, FR-10 | Place an order: slot, stock and wallet checks in one transaction. |
 | `GET /orders/mine` | customer | FR-05, FR-06 | Own orders; the pickup code appears only when the order is ready. |
 | `POST /orders/{id}/cancel` | customer | FR-05 | Cancel until 15 minutes before the slot; refund and restore stock. |
-| `GET /kitchen/queue` | kitchen | FR-06 | Open orders of today by slot. |
+| `GET /kitchen/queue?all_dates=true` | kitchen | FR-06 | Open orders sorted by pickup date and time. Without the flag, returns today's queue. |
 | `POST /orders/{id}/preparing` | kitchen | FR-06 | placed to preparing. |
-| `POST /orders/{id}/ready` | kitchen | FR-06 | preparing to ready, customer notified (currently a log stub). |
+| `POST /orders/{id}/ready` | kitchen | FR-06 | Mark an order ready. The customer sees an in-app notice and pickup code. |
 | `POST /orders/{id}/pickup` | cashier | FR-07 | Hand over against the 4-digit code. |
 | `POST /wallet/topup` | cashier | FR-13 | Add money to a customer wallet. |
-| `GET /reports/daily` | manager | FR-11 | Orders, collected, uncollected, cancelled, revenue, top 3 items. |
+| `GET /reports/daily` | manager | FR-11 | Order counts by status, revenue and top three items for a pickup date. Accepts `day` or `latest=true`. |
 | `GET /audit` | admin | FR-16 | Audit log, newest first, optional `action` filter. |
 | `POST /admin/run-uncollected-job` | admin | FR-08, FR-09 | Run the uncollected-orders job now. |
 
-Report definitions: an order belongs to the day of its `slot_start`; revenue = collected + uncollected totals (cancelled were refunded, others not final); top items = by quantity in non-cancelled orders, name as tie-breaker.
+The report groups orders by their pickup date. Revenue includes collected and uncollected orders. Top items are ranked by quantity across non-cancelled orders, with item name as the tie-breaker. The manager page defaults to the latest order's pickup date and refreshes every 15 seconds while open.
 
 ---
 
@@ -322,51 +255,21 @@ Objective 3 ("simulated week") is proven by the job tests and the admin "run job
 ## 11. Front end
 
 - Two static pages, no framework. `data-page` on `<body>` tells `common.js` which account type the page accepts.
-- `api(method, path, body, opts)` is the only function that calls `fetch`; it adds `X-User-Email`, shows toasts, and writes the last response into the "developer" box.
+- The shared API helper uses the same-origin session cookie, sends the write-request header and shows status messages. Diagnostics display the method, path and status code.
 - `GET /me` after sign-in gives role and balance; tabs are built from the role (`TABS`). Backend still enforces roles (the UI is convenience, not security).
 - Cart is built in the DOM (`#lines`); total is computed from `menuCache`; Place order is disabled when the cart is empty, the wallet is too low, or the user is blocked.
 - Accessibility (NFR-06): skip link, focus outline, 44 px buttons, state shown as text not only colour, `aria-live` toast, `prefers-reduced-motion`.
-- Email stored in `sessionStorage` to survive reload.
+- The signed HTTP-only session cookie restores the signed-in account on reload.
 
 ---
 
 ## 12. Known limitations and gaps vs the brief
 
-These are limitations of the current prototype. A passing test suite does not mean these operational or integration requirements are complete.
-
-### Security and identity
-- **Authentication:** Live Keycloak simulates campus identity. Integration with the university provider and hosted HTTPS remain open.
-- **Transport security is not configured:** local development uses HTTP. TLS/reverse-proxy configuration is still required for a real deployment.
-- **Security assurance is incomplete:** no documented OWASP Top 10 assessment or penetration test has been completed (NFR-04).
-
-### Database and concurrency
-- SQLite ignores `SELECT ... FOR UPDATE`. The development/test implementation now serializes SQLite order-placement transactions with a process-local lock. This protects the current single-process test setup only; it is not a distributed or multi-worker lock.
-- PostgreSQL uses a shared transaction-scoped advisory lock for business writes. The PostgreSQL regression suite passed, including slot, stock and wallet concurrency checks. The local 500-request load benchmark missed the latency target.
-- SQLite is the default local/test database. PostgreSQL is the intended pilot database; production migration, backup and restore procedures still need verification.
-- The slot capacity (20) is duplicated in backend and frontend code and should eventually be moved to shared configuration/API data.
-
-### Integrations and operations
-- Ready-order notification is a `print`/log stub; no e-mail or push provider is integrated (FR-06 is partial).
-- APScheduler runs inside the API process. Run one Uvicorn worker in the current deployment model; multiple workers can start duplicate schedulers. A dedicated scheduler worker or distributed coordination is needed before scaling workers.
-- Hourly backups and a restore rehearsal (NFR-09), availability measurement/monitoring (NFR-02), load testing (NFR-01), and one-command deployment (NFR-10) have not been demonstrated.
-- Browser compatibility evidence (NFR-07) and a formal WCAG accessibility audit (NFR-06) have not been recorded.
-- Five-year transaction retention and privacy controls (NFR-05) need a defined and implemented policy.
-
-### Functional scope and project decisions
-- Loyalty points (FR-15, Could) are not implemented.
-- Self-funding during sign-up is enabled in the prototype and conflicts with the cashier-only wallet top-up rule (FR-13). Disable it before a pilot.
-- The code automatically refunds stuck `placed`/`preparing` orders after the timeout. This behavior is additional to the brief and requires TA/sponsor confirmation.
-- The `/signup` and strike information in `/me` are prototype additions; confirm their acceptance and security requirements.
-- Slot capacity is 20 in both `Backend/main.py` and `Frontend/customer.js`; the values can drift.
-- The Gantt dates are planning placeholders (week 1 = 2026-10-05), not verified actual completion dates.
-- Generative-AI use must be declared in the project appendix as required by the brief (tool, purpose and what the team changed/reviewed).
-
-### Test evidence (local run, 20 November 2026)
-- `python3 -m pytest Tests --cov=Backend --cov-report=term-missing`: **46 passed, 0 failed**.
-- Backend statement coverage: **98%** (377 statements, 9 missed); `Backend/main.py` 98%, `Backend/accounts.py` 96%.
-- The run emitted 91 deprecation warnings. These were warnings, not test failures.
-- The concurrency test passed on SQLite with the process-local lock. This is not evidence of PostgreSQL or multi-process concurrency correctness.
-- Coverage is a result from this specific local run; rerun the command after code changes and retain the terminal report as evidence.
+- The [hosted course demo](#live-course-demo) uses test credentials, synthetic wallet balances and a separate PostgreSQL schema. A university pilot needs approved identity and data policies.
+- Customers receive in-app ready notifications. Email and browser push are outside the current demo.
+- Keep one Uvicorn worker while APScheduler runs inside the app process. A multi-worker deployment needs coordinated scheduling.
+- Loyalty points (FR-15, Could) are outside the MVP.
+- See [Code Status](#code-status) for outstanding pilot checks and [acceptance evidence](Tests/ACCEPTANCE_EVIDENCE.md) for recorded results. The Gantt dates are planning estimates.
 
 ---
 
@@ -382,7 +285,7 @@ These are limitations of the current prototype. A passing test suite does not me
 8. What happens at the third strike within 30 days? `blocked_until = now + 7 days`; `place_order` returns 403. A running block is not extended.
 9. Why does the kitchen not see the pickup code? Prevents handing over without the customer; cashier verifies.
 10. Why is the clock frozen in tests? Rules depend on time.
-11. What would you change for production? Real OIDC, PostgreSQL, real notifications, backups, HTTPS reverse proxy, remove self-funding.
+11. What would you change for production? Integrate the approved university identity provider and complete the pilot security, availability and backup checks.
 12. Why a modular monolith? Small team, one deployable, easy to test (ADR in PMP 5).
 13. Change request scenario (Section C): trace FR -> design element -> code -> test using sections 4 and 10, then show the change-control steps from PMP 4/14.
 14. Calculations (Section B: business case, earned value, risk reserve) use your own PMP figures; they are not in this repo. Re-derive them from your PMP 0, 7, 10 before the test.
@@ -396,7 +299,7 @@ These are limitations of the current prototype. A passing test suite does not me
 3. Architecture: diagrams 1 to 3, ADRs.
 4. Data model and the order state machine (diagrams 4, 5).
 5. Core rules demo logic: place_order walkthrough (section 5).
-6. Live demo: sign up, order, kitchen, ready, pickup, report, uncollected job via admin button, 3-strike block (`student10`).
+6. Live demo: sign up, place an order, prepare it, mark it ready, collect it as cashier, and verify the manager report and audit log. Explain timeout and strike rules using test evidence.
 7. Test evidence and coverage; security and gaps (section 12).
 8. Lessons learned and closure.
 
@@ -425,10 +328,7 @@ Course side: PMBOK Guide (PMI) and SWEBOK V4 (IEEE Computer Society) for the PMP
 
 # 16. CafeQuick diagrams (PMP section 5 and 6)
 
-Mermaid source. GitHub renders these blocks directly. To get images for the PDF, paste a block into
-https://mermaid.live and export PNG/SVG (check it is readable when printed, as the brief requires).
-Status: written from the brief and the current code; not yet reviewed by the team.
-Diagrams 12 and 13 were added with the account pages; diagram 2 was updated for the two front-end pages.
+These historical diagrams preserve earlier design work and wireframes. Use [Section 17](#17-cafequick--architecture-diagrams-and-adrs) for the current architecture and [the live demo](#live-course-demo) for the current interface.
 
 ## 1. C4 level 1: system context
 
@@ -868,16 +768,11 @@ flowchart LR
 
 # 17. CafeQuick — Architecture Diagrams and ADRs
 
-This section is the reviewed architecture baseline for the current prototype. It supersedes the older, optimistic context/deployment drawings in Section 16 where they imply integrations or infrastructure that are not implemented. Dashed arrows mean planned or not integrated. The diagrams describe the current implementation unless explicitly labelled target.
+## 17.1 Runtime and deployment
 
-## 17.1 Review findings and status
-
-- **Identity:** the current API trusts the `X-User-Email` request header. This is a development simulation, not authentication. University OpenID Connect (OIDC) is planned but not integrated.
-- **Notifications:** the ready-order notification is currently a print/log stub. No e-mail or push provider is integrated.
-- **Runtime:** the system is a modular monolith: static frontend, FastAPI API, account router and APScheduler job. The scheduler runs in the API process; use one Uvicorn worker in the current deployment model.
-- **Database:** SQLite is the default for development/tests. PostgreSQL can be selected through `DATABASE_URL`; PostgreSQL advisory locking is used conditionally for slot serialization. SQLite tests do not prove PostgreSQL concurrency correctness.
-- **Operations:** TLS/reverse proxy, hourly backups and restore rehearsal, monitoring, OWASP assessment and automated deployment are target/pilot requirements, not verified operational capabilities.
-- **Business-rule note:** the implementation also has an automatic refund path for stuck `placed`/`preparing` orders. This is additional behavior beyond the brief and needs TA/sponsor confirmation.
+- Render serves the hosted demo over HTTPS. FastAPI serves the static frontend and API, and stores demo accounts and orders in PostgreSQL.
+- Local development defaults to SQLite. Keycloak supports local OIDC tests. A university pilot would require the approved campus identity provider.
+- APScheduler runs in the API process. Ready notifications appear in the customer interface.
 
 ## 17.2 D1 — System context
 
@@ -894,10 +789,9 @@ flowchart LR
     cashier -->|"verify pickup, top up wallet"| cq
     manager -->|"manage menu/stock, view daily report"| cq
     admin -->|"view audit log, trigger job"| cq
-    idp["University identity provider (planned OIDC)"]
-    notify["Notification provider (planned)"]
-    cq -.->|"not integrated; identity simulated by X-User-Email"| idp
-    cq -.->|"not integrated; ready notification is log/print stub"| notify
+    idp["Keycloak test identity provider"]
+    cq -.->|"Local OIDC testing"| idp
+    cq -->|"In-app ready notification"| customer
 ```
 
 ## 17.3 D2 — Container / logical architecture (implemented)
@@ -912,37 +806,25 @@ flowchart TB
         scheduler["APScheduler job<br/>inside API process"]
     end
     db[("Relational database<br/>SQLite default for dev/tests<br/>PostgreSQL supported by DATABASE_URL")]
-    browser -->|"HTTP in local demo; HTTPS not yet configured"| frontend
-    frontend -->|"JSON REST + X-User-Email header"| api
+    browser -->|"HTTPS on Render; HTTP on loopback"| frontend
+    frontend -->|"Same-origin JSON API + signed session cookie"| api
     api --- accounts
     api --> db
     scheduler -->|"updates overdue orders, strikes, audit"| db
-    api -.->|"No real OIDC integration"| idp["OIDC provider — planned"]
-    api -.->|"No real notification integration"| msg["Email/push — planned"]
+    api -.->|"Local OIDC testing"| idp["Keycloak"]
 ```
 
-## 17.4 D3 — Deployment view (target, not yet verified)
+## 17.4 D3 — Hosted course demo
 
 ```mermaid
 flowchart TB
-    user["Supported browsers / mobile"]
-    proxy["TLS reverse proxy — required for pilot"]
-    static["Static frontend hosting"]
-    uv["One Uvicorn worker<br/>FastAPI + APScheduler"]
-    pg[("PostgreSQL pilot database")]
-    backup["Hourly backup + restore rehearsal"]
-    ci["CI/CD pipeline — not yet implemented"]
-    idp["University OIDC provider"]
-    notify["Notification service"]
-    user -->|"HTTPS"| proxy
-    proxy --> static
-    proxy --> uv
-    uv --> pg
-    backup --> pg
-    ci -.->|"planned deployment"| uv
-    uv -.->|"planned integration"| idp
-    uv -.->|"planned integration"| notify
+    browser["Browser"] -->|"HTTPS"| render["Render web service"]
+    render --> app["FastAPI + static frontend + APScheduler"]
+    app --> pg[("Render PostgreSQL, separate demo schema")]
+    github["GitHub main"] -->|"Manual deploy"| render
 ```
+
+See the [operational guide](Operations/NFR_ACCEPTANCE.md) for the separate pilot deployment design and verification.
 
 ## 17.5 D4 — Entity relationship diagram
 
@@ -991,7 +873,7 @@ sequenceDiagram
     participant API as FastAPI
     participant DB as SQL database
     C->>FE: select items and pickup slot
-    FE->>API: POST /orders + X-User-Email
+    FE->>API: POST /orders with signed session cookie
     API->>API: validate role, slot, lead time, block
     API->>DB: BEGIN
     opt PostgreSQL
@@ -1021,7 +903,7 @@ sequenceDiagram
     FE->>API: POST state transition
     API->>DB: update state + audit in transaction
     API-->>FE: success
-    Note over API: Ready notification is currently a print/log stub
+    Note over API: The customer page polls for in-app ready notices
     C->>FE: refresh own orders
     FE->>API: GET /orders/mine
     API-->>FE: pickup code only when state=ready
@@ -1070,8 +952,8 @@ sequenceDiagram
 ### ADR-004 — Static browser frontend with REST/JSON API
 **Status:** Accepted. Use static HTML/CSS/JavaScript pages calling FastAPI. The backend remains authoritative for authorization and business rules. Client-side checks are usability only, never security controls.
 
-### ADR-005 — Simulated identity in development; OIDC for pilot
-**Status:** Temporary development decision; production decision pending. Current `X-User-Email` is forgeable. Replace it with university OIDC, validate tokens and derive identity server-side. This is a pilot release blocker.
+### ADR-005 — Signed sessions with demo accounts and OIDC testing
+**Status:** Accepted for the course demo. Use email and password on Render and Keycloak for local OIDC tests. Campus-provider integration remains a pilot requirement.
 
 ### ADR-006 — APScheduler in the API process
 **Status:** Accepted for prototype; deployment constraint. Run the job inside the API process and use one Uvicorn worker. For multi-worker deployment, move scheduling to a dedicated worker or add distributed coordination.
@@ -1079,15 +961,15 @@ sequenceDiagram
 ### ADR-007 — Integer fils and wallet transaction ledger
 **Status:** Accepted. Store money as integer fils and record top-up/payment/refund ledger rows. Reconcile cached wallet balance to ledger totals and test concurrent spending.
 
-### ADR-008 — Notification integration deferred
-**Status:** Accepted as prototype limitation; implementation pending. Ready notification is a print/log stub. Select and integrate an e-mail/push provider before claiming FR-06 notification delivery is complete.
+### ADR-008 — In-app ready notifications
+**Status:** Implemented. The customer page polls for ready orders and displays the pickup code in-app.
 
 ## 17.11 Architecture sign-off checklist
 
 - [ ] Team reviews diagrams against current code and agrees the target architecture.
 - [ ] TA/sponsor confirms the additional placed/preparing timeout-refund behavior.
-- [ ] Replace `X-User-Email` with university OIDC before a real-user pilot.
-- [ ] Select and implement the notification channel; then update D1, D2 and D7.
-- [ ] Verify PostgreSQL concurrency for slot capacity, stock reservation and wallet debit.
-- [ ] Add evidence for TLS, backups/restore, CI/CD and monitoring before updating the deployment view to implemented.
+- [ ] Verify the approved campus OIDC provider before a real-user pilot.
+- [ ] Confirm in-app ready notifications with the TA.
+- [ ] Meet the documented peak-load latency target in PostgreSQL.
+- [ ] Record pilot availability and off-host backup evidence.
 - [ ] Record ADR authors, dates and team-approved amendments.
