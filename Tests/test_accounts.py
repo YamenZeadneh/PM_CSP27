@@ -141,3 +141,21 @@ def test_demo_login_preserves_existing_account_and_wallet(engine, client, monkey
     me = client.get("/me").json()
     assert (me["email"], me["id"], me["balance"]) == ("student1@uni.edu", customer_id, 47_500)
     assert balance_and_ledger(engine, customer_id) == (47_500, 47_500)
+
+
+def test_demo_customer_signup_and_returning_login(engine, client, monkeypatch):
+    monkeypatch.setattr(auth, "DEMO_MODE", True)
+    headers = {"X-CafeQuick-Request": "1"}
+    account = {"name": "New customer", "email": "new@example.com", "password": "correct-horse-2026"}
+    assert client.get("/auth/local").status_code == 200
+    assert client.post("/auth/local/register", json=account).status_code == 403
+    assert client.post("/auth/local/register", json={**account, "email": "admin@uni.edu"},
+                       headers=headers).status_code == 422
+    assert client.post("/auth/local/register", json=account, headers=headers).status_code == 201
+    me = client.get("/me").json()
+    assert (me["role"], me["balance"]) == ("customer", 50_000)
+    assert balance_and_ledger(engine, me["id"]) == (50_000, 50_000)
+    assert client.post("/auth/local/register", json=account, headers=headers).status_code == 409
+    assert client.post("/auth/logout", headers=headers).status_code == 200
+    assert client.post("/auth/demo/login", json=account, headers=headers).status_code == 200
+    assert client.get("/me").json()["id"] == me["id"]

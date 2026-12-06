@@ -52,14 +52,14 @@ oauth.register(
 
 
 def session_email(request: Request) -> str:
-    """Only trust the signed, time-limited session created after verified OIDC."""
+    """Read the signed, time-limited session after authentication."""
     email = request.session.get("email")
     expires = request.session.get("expires", 0)
     if (
         not isinstance(email, str)
         or not isinstance(expires, (int, float))
         or expires <= time.time()
-        or (DEMO_MODE and email not in DEMO_ACCOUNTS)
+        or (DEMO_MODE and request.session.get("demo") is not True)
     ):
         request.session.clear()
         raise HTTPException(401, "Sign in to CafeQuick")
@@ -118,7 +118,17 @@ def password_hash(password: str, salt: str) -> str:
 
 def start_session(request: Request, email: str):
     request.session.clear()
-    request.session.update(email=email, expires=int(time.time()) + SESSION_SECONDS)
+    request.session.update(email=email, expires=int(time.time()) + SESSION_SECONDS, demo=DEMO_MODE)
+
+
+def create_account_wallet(db: Session, user: User):
+    balance = DEMO_STARTING_BALANCE if DEMO_MODE else 0
+    wallet = Wallet(user_id=user.id, balance=balance)
+    db.add(wallet)
+    if balance:
+        db.flush()
+        db.add(WalletTransaction(wallet_id=wallet.id, kind=TxKind.topup,
+                                 amount=balance, reference="demo:opening"))
 
 
 def provision_demo_account(db: Session, email: str, role: Role):
@@ -134,11 +144,7 @@ def provision_demo_account(db: Session, email: str, role: Role):
                     user = User(name=f"Demo {role.value.title()}", email=email, role=role)
                     db.add(user)
                     db.flush()
-                    wallet = Wallet(user_id=user.id, balance=DEMO_STARTING_BALANCE)
-                    db.add(wallet)
-                    db.flush()
-                    db.add(WalletTransaction(wallet_id=wallet.id, kind=TxKind.topup,
-                                             amount=DEMO_STARTING_BALANCE, reference="demo:opening"))
+                    create_account_wallet(db, user)
                     db.add(AuditEntry(actor_id=user.id, action="ACCOUNT_CREATED", target=f"user:{user.id}"))
                 if user.role != role:
                     raise HTTPException(409, "Demo account has an unexpected role")
@@ -148,13 +154,24 @@ def provision_demo_account(db: Session, email: str, role: Role):
                 raise HTTPException(409, "Demo account is being prepared. Please retry.")
 
 
+def verify_customer_password(db: Session, email: str, password: str):
+    if not 12 <= len(password) <= 128:
+        raise HTTPException(401, "Wrong email or password")
+    credential = db.scalar(select(LocalCredential).join(User).where(
+        User.email == email, User.role == Role.customer
+    ))
+    digest = password_hash(password, credential.salt if credential else "0" * 32)
+    if not credential or not hmac.compare_digest(digest, credential.password_hash):
+        raise HTTPException(401, "Wrong email or password")
+
+
 def install_local_accounts(app, get_db, get_engine):
     @app.on_event("startup")
     def create_local_credentials_table():
         LocalCredential.__table__.create(get_engine(), checkfirst=True)
 
     def check_request(request: Request):
-        if request.url.hostname not in {"localhost", "127.0.0.1"}:
+        if not DEMO_MODE and request.url.hostname not in {"localhost", "127.0.0.1"}:
             raise HTTPException(404)
         if request.method == "POST" and request.headers.get("X-CafeQuick-Request") != "1":
             raise HTTPException(403, "Missing CSRF protection header")
@@ -170,7 +187,7 @@ def install_local_accounts(app, get_db, get_engine):
         if not name or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
             raise HTTPException(422, "Enter a name and valid email address")
         if email.endswith(("@uni.edu", DEMO_EMAIL_DOMAIN)):
-            raise HTTPException(422, "Use a personal email address for local registration")
+            raise HTTPException(422, "Use an email outside the reserved demo domains")
         password = data.password.get_secret_value()
         if not 12 <= len(password) <= 128:
             raise HTTPException(422, "Use a password between 12 and 128 characters")
@@ -182,7 +199,7 @@ def install_local_accounts(app, get_db, get_engine):
                 db.add(user)
                 db.flush()
                 db.add(LocalCredential(user_id=user.id, salt=salt, password_hash=digest))
-                db.add(Wallet(user_id=user.id, balance=0))
+                create_account_wallet(db, user)
                 db.add(AuditEntry(actor_id=user.id, action="ACCOUNT_CREATED", target=f"user:{user.id}"))
         except IntegrityError:
             raise HTTPException(409, "An account already uses that email")
@@ -192,15 +209,7 @@ def install_local_accounts(app, get_db, get_engine):
     @app.post("/auth/local/login", dependencies=[Depends(check_request)])
     def local_login(request: Request, data: LocalLogin, db: Session = Depends(get_db)):
         email = data.email.strip().lower()
-        password = data.password.get_secret_value()
-        if not 12 <= len(password) <= 128:
-            raise HTTPException(401, "Email or password is incorrect")
-        credential = db.scalar(select(LocalCredential).join(User).where(
-            User.email == email, User.role == Role.customer
-        ))
-        digest = password_hash(password, credential.salt if credential else "0" * 32)
-        if not credential or not hmac.compare_digest(digest, credential.password_hash):
-            raise HTTPException(401, "Email or password is incorrect")
+        verify_customer_password(db, email, data.password.get_secret_value())
         start_session(request, email)
         return {"status": "signed_in"}
 
@@ -219,7 +228,7 @@ def install_auth(app, get_db, get_engine=None):
         max_age=SESSION_SECONDS, same_site="lax",
         https_only=urlsplit(PUBLIC_BASE_URL).scheme == "https",
     )
-    if not DEMO_MODE and LOCAL_HTTP and urlsplit(PUBLIC_BASE_URL).hostname in {"localhost", "127.0.0.1"}:
+    if DEMO_MODE or (LOCAL_HTTP and urlsplit(PUBLIC_BASE_URL).hostname in {"localhost", "127.0.0.1"}):
         install_local_accounts(app, get_db, get_engine)
 
     @app.get("/auth/options")
@@ -234,9 +243,13 @@ def install_auth(app, get_db, get_engine=None):
             raise HTTPException(403, "Missing CSRF protection header")
         email = data.email.strip().lower()
         role = DEMO_ACCOUNTS.get(email)
-        if role is None or not hmac.compare_digest(data.password.get_secret_value().encode(), DEMO_PASSWORD):
-            raise HTTPException(401, "Wrong email or password")
-        provision_demo_account(db, email, role)
+        password = data.password.get_secret_value()
+        if role is None:
+            verify_customer_password(db, email, password)
+        else:
+            if not hmac.compare_digest(password.encode(), DEMO_PASSWORD):
+                raise HTTPException(401, "Wrong email or password")
+            provision_demo_account(db, email, role)
         start_session(request, email)
         return {"status": "signed_in"}
 

@@ -11,6 +11,9 @@ Open [CafeQuick](https://cafequick-csp27.onrender.com/) and sign in with
 `CafeQuick-Demo-Only-2026!`. Each wallet opens with 50 JD. Use **Switch account**
 to return to the sign-in form.
 
+Select **Create account** to register a new customer. New demo customers also
+start with a 50 JD wallet.
+
 ## Code Status
 
 **Reviewed:** 2026-12-06 — integrated MVP and NFR implementation; release acceptance remains incomplete.  

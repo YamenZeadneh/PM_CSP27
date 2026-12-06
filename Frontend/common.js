@@ -177,6 +177,7 @@ if ($("demoLogin")) {
       $("otherPage").hidden = true;
       $("signOut").textContent = "Switch account";
       $("demoLogin").hidden = false;
+      if ($("localLogin")) $("localLogin").hidden = true;
     } else if (options.oidc_signup && $("hostedSignup")) {
       $("signinHint").textContent = "Sign in with your CafeQuick account or create a new one.";
       $("oidcLogin").textContent = "Sign in";
