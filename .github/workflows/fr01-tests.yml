@@ -76,6 +76,9 @@ jobs:
               db.add(WalletTransaction(wallet_id=w.id, amount=1000, kind=TxKind.topup))
               db.commit()
           PY
+          # Guard must reject deletion and amount edits without destroying data.
+          if docker compose exec -T db psql -U cafequick -d cafequick -v ON_ERROR_STOP=1 -c 'DELETE FROM wallettransaction'; then exit 1; fi
+          if docker compose exec -T db psql -U cafequick -d cafequick -v ON_ERROR_STOP=1 -c 'UPDATE wallettransaction SET amount=0'; then exit 1; fi
           docker compose exec -T backup sh /backup.sh --once
           DUMP=$(docker compose exec -T backup sh -c 'ls -t /backups/cafequick-*.dump | head -n 1')
           docker compose exec -T backup sh /restore-check.sh "$DUMP"
