@@ -5,7 +5,7 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 
 ## Code Status
 
-**Reviewed:** 2026-12-05 — feature branch; not merged into main.  
+**Reviewed:** 2026-12-06 — feature branch; not merged into main.  
 **Scope:** Required MVP FR-01–FR-14 and FR-16 have source implementations. FR-15 (loyalty) is explicitly outside MVP. SQLite, PostgreSQL and live Keycloak/Edge checks passed. The local performance benchmark missed the course target.
 
 | FR | Implementation status |
@@ -29,9 +29,26 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 
 **Testing (2026-12-05):** 58 passed and 94% backend statement coverage on both SQLite and PostgreSQL 17.6. Live Keycloak 26.8.2 login passed in Edge for all five roles, including first-login wallet creation and repeat login. See the [acceptance evidence](Tests/ACCEPTANCE_EVIDENCE.md) for scope, browser checks, performance and hosting.
 
-**Decisions requiring TA confirmation:** five total units (not five different products); Sunday–Thursday default working days (configurable via CAFEQUICK_WORKING_DAYS, Python weekday numbers); in-app ready notification rather than browser push/email; existing refund of expired placed/preparing orders; pickup attempt throttling. The coarse shared write lock on PostgreSQL deliberately favors correctness over concurrency; measure throughput before release. SQLite lock is single-process only.
+**Decisions requiring TA confirmation:** five total units (not five different products); Sunday–Thursday default working days (configurable via CAFEQUICK_WORKING_DAYS, Python weekday numbers); in-app ready notification rather than browser push/email; existing refund of expired placed/preparing orders; pickup attempt throttling. PostgreSQL now uses a shared placement gate and per-slot advisory locks, with an exclusive gate for other business mutations. Performance target remains unmet. SQLite lock is single-process only.
 
-**Remaining NFR work:** Peak throughput, hosted HTTPS and availability, full OWASP review, privacy and retention, WCAG and browser matrix, scheduled backups and restore drill, a deployment pipeline, and usability evidence.
+### Non-functional requirements — 2026-12-06
+
+| NFR | Status and evidence |
+|---|---|
+| 01 | **FAIL:** PostgreSQL shared/per-slot locking and batched queries implemented. 500-request CI benchmark: 500/500 successes each, but p95 menu 1.345 s and order 3.661 s; later run 1.577 s and 3.859 s. Target <1 s remains unmet. |
+| 02 | **Partial:** DB readiness and independent HTTPS monitor/report implemented. No measured 99.5% pilot availability yet. |
+| 03 | **Partial:** live local Keycloak/RBAC passed; CI reverse-proxy HTTPS with trusted local CA and HSTS passed. Actual hosted HTTPS/provider configuration and session revocation pending. |
+| 04 | **Partial:** dependency audit and Bandit passed; CSP, no-store, anti-framing and privacy safeguards added. Full authenticated OWASP release assessment pending. |
+| 05 | **Partial:** privacy notice, diagnostic payload removal and append-only finance ledger guard; university retention/privacy and backup policy approval pending. |
+| 06 | **Partial:** keyboard, reflow and focus improvements; automated axe scan identified slot accessible-name mismatch, corrected; re-run verification pending. Manual WCAG 2.1 AA review still required. |
+| 07 | **Partial:** real Edge acceptance previously passed; Chrome, Edge, Firefox and WebKit engine tested at 360/1280 px in CI. Actual Safari and final cross-browser acceptance pending. |
+| 08 | **PASS:** SQLite 62 tests / 93.95% and PostgreSQL 62 tests / 95.16% statement coverage. |
+| 09 | **Partial:** hourly backup implementation and controlled backup/restore CI passed; pilot hourly schedule evidence and off-host protection pending. |
+| 10 | **PASS (controlled deployment):** one-command Docker Compose build/start, TLS readiness and restore verified in GitHub Actions. No external host provisioned. |
+
+[Full NFR acceptance and operational guide](Operations/NFR_ACCEPTANCE.md) · [Regression and deployment CI](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47657343386) · [Load benchmark](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47657487316) · [Security/browser evidence](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47657584424).
+
+**Release blockers:** performance, measured availability, hosted HTTPS/provider, authenticated OWASP sign-off, university privacy-policy approval, manual accessibility and Safari testing, off-host protected backups and pilot evidence. All changes are on the feature branch; not merged into main.
 
 ---
 
