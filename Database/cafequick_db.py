@@ -52,6 +52,12 @@ class User(SQLModel, table=True):
     wallet: Optional["Wallet"] = Relationship(back_populates="user")
     orders: List["Order"] = Relationship(back_populates="customer")
 
+class LocalCredential(SQLModel, table=True):
+    user_id: int = Field(foreign_key="user.id", primary_key=True)
+    salt: str
+    password_hash: str
+
+
 class Wallet(SQLModel, table=True):
     # CHECK constraint: wallet can never go below zero (objective 2)
     __table_args__ = (CheckConstraint("balance >= 0", name="wallet_non_negative"),)

@@ -25,9 +25,28 @@
   <section id="auth" class="auth">
     <form id="inForm" class="card">
       <h2>Sign in</h2>
-      <p class="hint">Use your simulated university account. Authentication is handled by the university identity provider.</p>
-      <button type="submit" class="wide">Sign in with university SSO</button>
+      <p id="signinHint" class="hint">Use your simulated university account. Authentication is handled by the university identity provider.</p>
+      <button id="oidcLogin" type="submit" class="wide">Sign in with university SSO</button>
+      <p id="hostedSignup" hidden><a href="/auth/login?signup=true">Create account</a></p>
     </form>
+    <div id="localAccounts" hidden>
+      <form id="localLogin" class="card">
+        <h2>Sign in with email</h2>
+        <label>Email <input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit" class="wide">Sign in</button>
+      </form>
+      <details class="card">
+        <summary>Create account</summary>
+        <form id="localRegister">
+          <label>Name <input name="name" autocomplete="name" maxlength="80" required></label>
+          <label>Email <input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+          <label>Password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+          <p class="hint">Use a non-university email and at least 12 characters for your password.</p>
+          <button type="submit" class="wide">Create account</button>
+        </form>
+      </details>
+    </div>
     <p class="hint">Cafeteria staff? <a href="staff.html">Staff page</a></p>
   </section>
 

@@ -122,6 +122,37 @@ async function signOut() {
 $("inForm").onsubmit = (e) => { e.preventDefault(); location.assign("/auth/login"); };
 $("signOut").onclick = signOut;
 
+if ($("localAccounts")) {
+  fetch("/auth/options").then((response) => response.json()).then((options) => {
+    if (options.oidc_signup) {
+      $("signinHint").textContent = "Sign in with your CafeQuick account or create a new one.";
+      $("oidcLogin").textContent = "Sign in";
+      $("hostedSignup").hidden = false;
+    }
+  }).catch(() => {});
+  fetch("/auth/local").then((response) => {
+    $("localAccounts").hidden = !response.ok;
+  }).catch(() => {});
+  for (const [id, action] of [["localLogin", "login"], ["localRegister", "register"]]) {
+    const form = $(id);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = form.querySelector("button");
+      button.disabled = true;
+      try {
+        const body = Object.fromEntries(new FormData(form));
+        const result = await api("POST", "/auth/local/" + action, body);
+        if (result.ok) {
+          form.reset();
+          await restoreSession();
+        }
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+}
+
 // ======================================================================================
 // Tabs: each role sees only its own screens; the backend still enforces roles with 403 (NFR-03)
 // ======================================================================================

@@ -20,6 +20,10 @@ cashier@uni.edu, manager@uni.edu, admin@uni.edu (all use the **local test-only**
 password CafeQuick-Demo-Only-2026!). The provider holds credentials, not CafeQuick.
 Seed the local DB before testing staff roles. The realm is closed to public registration.
 
+For the loopback demo, the customer page also supports **Create account** and email/password
+sign-in. Use a non-university email address and a password of at least 12 characters.
+New accounts get customer access and a zero-balance wallet. Staff use Keycloak.
+
 ## Acceptance and verification (PMP 4, 5, 12, 16)
 
 - FR-01: sign in through Keycloak with each role; check the correct page and role.

@@ -1,17 +1,22 @@
-"""FR-01: simulated campus OIDC with Keycloak; application roles remain in the DB."""
+"""OIDC sign-in and local demo accounts; application roles remain in the DB."""
+import hashlib
+import hmac
 import os
+import re
+import secrets
 import time
 from urllib.parse import urlsplit
 
-from authlib.integrations.starlette_client import OAuth, OAuthError
+from authlib.integrations.starlette_client import OAuth
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from cafequick_db import AuditEntry, Role, User, Wallet
+from cafequick_db import AuditEntry, LocalCredential, Role, User, Wallet
 
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "")
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
@@ -19,6 +24,7 @@ OIDC_ISSUER = os.environ.get("OIDC_ISSUER", "http://localhost:8080/realms/cafequ
 OIDC_CLIENT_ID = os.environ.get("OIDC_CLIENT_ID", "cafequick")
 SESSION_SECONDS = 1800
 LOCAL_HTTP = os.environ.get("CAFEQUICK_LOCAL_HTTP") == "1"
+OIDC_SIGNUP = os.environ.get("CAFEQUICK_OIDC_SIGNUP") == "1"
 
 oauth = OAuth()
 oauth.register(
@@ -47,16 +53,18 @@ def session_email(request: Request) -> str:
 
 
 def provision_identity(db: Session, claims) -> User:
-    """Link only verified test-university emails. Never derive a staff role from input."""
+    """Require a verified email and assign new users only the customer role."""
     email = claims.get("email")
     if (
         claims.get("email_verified") is not True
         or not isinstance(claims.get("sub"), str)
         or not claims["sub"]
         or not isinstance(email, str)
-        or not email.lower().endswith("@uni.edu")
+        or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email)
+        or (not OIDC_SIGNUP and not email.lower().endswith("@uni.edu"))
     ):
-        raise HTTPException(403, "A verified university account is required")
+        detail = "Verify your email before signing in" if OIDC_SIGNUP else "A verified university account is required"
+        raise HTTPException(403, detail)
     email = email.strip().lower()
     # Concurrent first logins cannot create duplicate users or wallets.
     for attempt in range(2):
@@ -77,7 +85,83 @@ def provision_identity(db: Session, claims) -> User:
                 raise HTTPException(409, "Account provisioning conflict; please retry")
 
 
-def install_auth(app, get_db):
+class LocalLogin(BaseModel):
+    email: str = Field(max_length=254)
+    password: SecretStr
+
+
+class LocalRegistration(LocalLogin):
+    name: str = Field(max_length=80)
+
+
+def password_hash(password: str, salt: str) -> str:
+    return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt),
+                          n=2**17, r=8, p=1, maxmem=256 * 1024**2).hex()
+
+
+def start_session(request: Request, email: str):
+    request.session.clear()
+    request.session.update(email=email, expires=int(time.time()) + SESSION_SECONDS)
+
+
+def install_local_accounts(app, get_db, get_engine):
+    @app.on_event("startup")
+    def create_local_credentials_table():
+        LocalCredential.__table__.create(get_engine(), checkfirst=True)
+
+    def check_request(request: Request):
+        if request.url.hostname not in {"localhost", "127.0.0.1"}:
+            raise HTTPException(404)
+        if request.method == "POST" and request.headers.get("X-CafeQuick-Request") != "1":
+            raise HTTPException(403, "Missing CSRF protection header")
+
+    @app.get("/auth/local", dependencies=[Depends(check_request)])
+    def local_available():
+        return {"enabled": True}
+
+    @app.post("/auth/local/register", status_code=201, dependencies=[Depends(check_request)])
+    def register(request: Request, data: LocalRegistration, db: Session = Depends(get_db)):
+        email = data.email.strip().lower()
+        name = data.name.strip()
+        if not name or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+            raise HTTPException(422, "Enter a name and valid email address")
+        if email.endswith("@uni.edu"):
+            raise HTTPException(422, "Use university sign-in for @uni.edu accounts")
+        password = data.password.get_secret_value()
+        if not 12 <= len(password) <= 128:
+            raise HTTPException(422, "Use a password between 12 and 128 characters")
+        salt = secrets.token_hex(16)
+        digest = password_hash(password, salt)
+        try:
+            with db.begin():
+                user = User(name=name, email=email, role=Role.customer)
+                db.add(user)
+                db.flush()
+                db.add(LocalCredential(user_id=user.id, salt=salt, password_hash=digest))
+                db.add(Wallet(user_id=user.id, balance=0))
+                db.add(AuditEntry(actor_id=user.id, action="ACCOUNT_CREATED", target=f"user:{user.id}"))
+        except IntegrityError:
+            raise HTTPException(409, "An account already uses that email")
+        start_session(request, email)
+        return {"status": "created"}
+
+    @app.post("/auth/local/login", dependencies=[Depends(check_request)])
+    def local_login(request: Request, data: LocalLogin, db: Session = Depends(get_db)):
+        email = data.email.strip().lower()
+        password = data.password.get_secret_value()
+        if not 12 <= len(password) <= 128:
+            raise HTTPException(401, "Email or password is incorrect")
+        credential = db.scalar(select(LocalCredential).join(User).where(
+            User.email == email, User.role == Role.customer
+        ))
+        digest = password_hash(password, credential.salt if credential else "0" * 32)
+        if not credential or not hmac.compare_digest(digest, credential.password_hash):
+            raise HTTPException(401, "Email or password is incorrect")
+        start_session(request, email)
+        return {"status": "signed_in"}
+
+
+def install_auth(app, get_db, get_engine=None):
     if len(SESSION_SECRET) < 32:
         raise RuntimeError("Set SESSION_SECRET to a random value of at least 32 characters")
     for url in (PUBLIC_BASE_URL, OIDC_ISSUER):
@@ -91,14 +175,21 @@ def install_auth(app, get_db):
         max_age=SESSION_SECONDS, same_site="lax",
         https_only=urlsplit(PUBLIC_BASE_URL).scheme == "https",
     )
+    if LOCAL_HTTP and urlsplit(PUBLIC_BASE_URL).hostname in {"localhost", "127.0.0.1"}:
+        install_local_accounts(app, get_db, get_engine)
+
+    @app.get("/auth/options")
+    def auth_options():
+        return {"oidc_signup": OIDC_SIGNUP}
 
     @app.get("/auth/login")
-    async def login(request: Request):
+    async def login(request: Request, signup: bool = False):
         request.session.clear()
         # Authlib generates state, nonce and PKCE verifier and keeps them in the signed session.
         try:
+            parameters = {"screen_hint": "signup"} if OIDC_SIGNUP and signup else {}
             return await oauth.campus.authorize_redirect(
-                request, PUBLIC_BASE_URL + "/auth/callback", prompt="login"
+                request, PUBLIC_BASE_URL + "/auth/callback", prompt="login", **parameters
             )
         except Exception:
             request.session.clear()
@@ -119,7 +210,7 @@ def install_auth(app, get_db):
             raise HTTPException(401, "Missing verified identity")
         user = provision_identity(db, claims)
         # Do not put access tokens, ID tokens or passwords in browser cookies.
-        request.session.update(email=user.email, expires=int(time.time()) + SESSION_SECONDS)
+        start_session(request, user.email)
         destination = "/index.html" if user.role == Role.customer else "/staff.html"
         return RedirectResponse(destination, status_code=303, headers={"Cache-Control": "no-store"})
 

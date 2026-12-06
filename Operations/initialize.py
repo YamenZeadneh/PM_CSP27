@@ -1,9 +1,11 @@
 """Non-destructive schema initialization and finance-ledger retention guard."""
+import os
 import sys
 from pathlib import Path
-from sqlalchemy import text
+from sqlalchemy import select, text
+from sqlmodel import Session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Database"))
-from cafequick_db import engine, SQLModel
+from cafequick_db import MENU, MenuItem, engine, SQLModel
 
 def initialize():
     if engine.dialect.name != "postgresql":
@@ -39,6 +41,12 @@ def initialize():
           CREATE TRIGGER cq_protect_ledger_truncate BEFORE TRUNCATE ON wallettransaction
           FOR EACH STATEMENT EXECUTE FUNCTION cafequick_protect_ledger()
         """))
+    if os.environ.get("CAFEQUICK_DEMO_MENU") == "1":
+        with Session(engine) as db, db.begin():
+            db.execute(text("LOCK TABLE menuitem IN SHARE ROW EXCLUSIVE MODE"))
+            if db.scalar(select(MenuItem.id).limit(1)) is None:
+                db.add_all(MenuItem(name=name, price=price, stock=stock, tags=tags)
+                           for name, price, stock, tags in MENU)
 
 if __name__ == "__main__":
     initialize()

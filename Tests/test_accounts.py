@@ -3,7 +3,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
-from Backend import auth
+from Backend import auth, main
 from cafequick_db import Role, User, Wallet
 from conftest import H, balance_and_ledger, make_user
 
@@ -84,3 +84,23 @@ def test_https_session_cookie_stays_secure_with_loopback_opt_in(engine, monkeypa
         response = client.get("/auth/callback", follow_redirects=False)
     assert response.status_code == 303
     assert "secure" in response.headers["set-cookie"].lower().split("; ")[1:]
+
+
+def test_local_registration_and_password_sign_in(engine):
+    credentials = {"email": "student@example.com", "password": "test-password-2026"}
+    registration = {**credentials, "name": "Demo Student", "role": "admin", "balance": 1000}
+    headers = {"X-CafeQuick-Request": "1"}
+    with TestClient(main.app, base_url="http://localhost:8000") as client:
+        assert client.post("/auth/local/register", json=registration).status_code == 403
+        assert client.post("/auth/local/register", json={**registration, "email": "admin@uni.edu"},
+                           headers=headers).status_code == 422
+        assert client.post("/auth/local/register", json=registration, headers=headers).status_code == 201
+        account = client.get("/me").json()
+        assert account["role"] == "customer"
+        assert account["balance"] == 0
+        assert client.post("/auth/logout", headers=headers).status_code == 200
+        assert client.post("/auth/local/login", json={**credentials, "password": "incorrect-password"},
+                           headers=headers).status_code == 401
+        assert client.post("/auth/local/login", json=credentials, headers=headers).status_code == 200
+        assert client.get("/me").json()["id"] == account["id"]
+        assert client.post("/auth/local/register", json=registration, headers=headers).status_code == 409

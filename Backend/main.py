@@ -678,5 +678,5 @@ from Backend.accounts import make_accounts_router
 app.include_router(make_accounts_router(get_db, current_user))
 
 # Same-origin frontend and API; register static files AFTER all API routes.
-install_auth(app, get_db)
+install_auth(app, get_db, lambda: engine)
 app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent.parent / "Frontend", html=True), name="frontend")
