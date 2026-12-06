@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, date          # date is used by GET /slots
 from pathlib import Path
 from typing import Optional                              # optional query/body fields
-from fastapi import FastAPI, Depends, HTTPException, Request, Query   # Query is used by GET /audit
+from fastapi import FastAPI, Depends, HTTPException, Request, Query, Response   # Query is used by GET /audit
 from pydantic import BaseModel, Field, NaiveDatetime, model_validator
 from sqlalchemy import select, func, text      # CHANGED: text added (PostgreSQL advisory lock in place_order)
 from sqlalchemy.orm import Session
@@ -22,7 +22,7 @@ from cafequick_db import (engine, User, MenuItem, Wallet, WalletTransaction, Ord
 from Backend.auth import install_auth, session_email
 from fastapi.staticfiles import StaticFiles
 
-app = FastAPI()
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 # SQLite ignores SELECT ... FOR UPDATE. Serialize related writes in one process.
 _sqlite_order_lock = threading.RLock()
@@ -36,17 +36,23 @@ PICKUP_MAX_FAILURES = 5
 PICKUP_RETRY_MINUTES = 5
 
 @contextmanager
-def business_transaction(db: Session):
-    """Acquire a common write lock BEFORE row locks to prevent cross-operation
-    deadlocks. SQLite: one process; PostgreSQL: transaction-scoped advisory
-    lock. Deliberately coarse for correctness; load-test before release."""
+def business_transaction(db: Session, slot=None):
+    """PostgreSQL placements share a write gate, then lock their slot and rows.
+    Other mutations hold the gate exclusively, preserving cross-operation safety.
+    SQLite uses a process-local mutex. Measure actual throughput before release."""
     if db.get_bind().dialect.name == "sqlite":
         with _sqlite_order_lock, db.begin():
             yield
     else:
         with db.begin():
             if db.get_bind().dialect.name == "postgresql":
-                db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": 270027})
+                if slot is None:
+                    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": 270027})
+                else:
+                    db.execute(text("SELECT pg_advisory_xact_lock_shared(:k)"), {"k": 270027})
+                    key = slot.toordinal() * 96 + slot.hour * 4 + slot.minute // 15
+                    db.execute(text("SELECT pg_advisory_xact_lock(:ns, :slot)"),
+                               {"ns": 270027, "slot": key})
             yield
 
 
@@ -118,7 +124,7 @@ def place_order(body: OrderIn, user=Depends(require_role(Role.customer)), db: Se
     if s.minute % 15 != 0 or s.second != 0 or s.microsecond != 0 or not (8 <= s.hour < 15):
         raise HTTPException(422, "Invalid pickup slot")
 
-    with business_transaction(db):
+    with business_transaction(db, slot=s):
         now = datetime.now()
         if s < now + timedelta(minutes=20):
             raise HTTPException(422, "Slot starts in less than 20 minutes")
@@ -127,15 +133,12 @@ def place_order(body: OrderIn, user=Depends(require_role(Role.customer)), db: Se
         if customer.blocked_until and customer.blocked_until > now:
             raise HTTPException(403, "Ordering is blocked until " + customer.blocked_until.isoformat())
         # All slot, stock, wallet and ledger changes commit together.
-        slot_count = db.scalar(
-            select(func.count(Order.id)).where(
-                Order.slot_start == s, Order.state != OrderState.cancelled))
+        slot_count, already = db.execute(select(
+            func.count(Order.id),
+            func.count(Order.id).filter(Order.customer_id == user.id)
+        ).where(Order.slot_start == s, Order.state != OrderState.cancelled)).one()
         if slot_count >= SLOT_CAPACITY:
             raise HTTPException(409, "Slot is full")
-        already = db.scalar(                                  # customer already has an order here?
-            select(func.count(Order.id)).where(
-                Order.customer_id == user.id, Order.slot_start == s,
-                Order.state != OrderState.cancelled))
         if already:
             raise HTTPException(409, "You already have an order in this slot")
     
@@ -144,8 +147,11 @@ def place_order(body: OrderIn, user=Depends(require_role(Role.customer)), db: Se
         order_lines = []  # remember (item, quantity) so we can build OrderLines in step 4
         # iterate in item_id order so two concurrent orders lock rows in the same order
         # (different order = possible deadlock)
+        items = {item.id: item for item in db.scalars(select(MenuItem)
+                 .where(MenuItem.id.in_([line.item_id for line in body.lines]))
+                 .order_by(MenuItem.id).with_for_update()).all()}
         for l in sorted(body.lines, key=lambda x: x.item_id):
-            item = db.scalar(select(MenuItem).where(MenuItem.id == l.item_id).with_for_update())
+            item = items.get(l.item_id)
             # also reject items the kitchen withdrew (item.available is False)
             if not item or not item.available or item.stock < l.quantity:
                 raise HTTPException(409, f"Item {l.item_id} unavailable")
@@ -641,6 +647,32 @@ def audit_log(limit: int = Query(100, ge=1, le=500), action: Optional[str] = Non
     rows = db.scalars(q.order_by(AuditEntry.id.desc()).limit(limit)).all()
     return [{"id": r.id, "actor_id": r.actor_id, "action": r.action, "target": r.target,   # actor_id None = system
              "timestamp": r.timestamp.isoformat()} for r in rows]
+
+# NFR-02: readiness check exposes no personal data or internal diagnostics.
+@app.get("/healthz", include_in_schema=False)
+def healthz():
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        return Response(status_code=503, headers={"Cache-Control": "no-store"})
+    return {"status": "ok"}
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+        "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+    response.headers["Cache-Control"] = "no-store"
+    if request.url.scheme == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
 
 from Backend.accounts import make_accounts_router
 app.include_router(make_accounts_router(get_db, current_user))
