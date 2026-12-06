@@ -83,7 +83,9 @@ async function loadReport(quiet = false) {
     ${tile("Ready", d.by_state.ready?.orders ?? 0)}${tile("Collected", d.collected)}
     ${tile("Uncollected", d.uncollected)}${tile("Cancelled", d.cancelled)}${tile("Revenue", jd(d.revenue))}</div>
     <h3>Top items</h3>` + (d.top_items.length
-      ? `<ol class="top">${d.top_items.map((t) => `<li>${esc(t.name)} <strong>${t.quantity}</strong></li>`).join("")}</ol>`
+      ? `<ol class="report-items">${d.top_items.map((t) => `
+        <li><div class="report-item"><span>${esc(t.name)}</span><strong>${t.quantity}</strong></div></li>
+      `).join("")}</ol>`
       : empty("No orders with items on this pickup date.")));
 }
 $("reportBtn").onclick = () => loadReport();

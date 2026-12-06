@@ -144,7 +144,8 @@ def provision_demo_account(db: Session, email: str, role: Role):
                     user = User(name=f"Demo {role.value.title()}", email=email, role=role)
                     db.add(user)
                     db.flush()
-                    create_account_wallet(db, user)
+                    if role == Role.customer:
+                        create_account_wallet(db, user)
                     db.add(AuditEntry(actor_id=user.id, action="ACCOUNT_CREATED", target=f"user:{user.id}"))
                 if user.role != role:
                     raise HTTPException(409, "Demo account has an unexpected role")

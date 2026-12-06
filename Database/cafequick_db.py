@@ -215,9 +215,6 @@ def seed(n_customers: int = 20, n_items: int = 10) -> None:    # CHANGED: n_item
                                         reference=f"cashier:{cashier.id}", time=now - timedelta(days=1)))
                 w.balance = amount
             wallets[c.id] = w
-        for st in staff:                              # staff wallets (all roles have a wallet per FR-01)
-            s.add(Wallet(user_id=st.id, balance=0))
-
         # --- menu
         # CHANGED: the first 10 items are the fixed MENU; extra items (for the load test) are generated.
         extra = [(f"Item {k}", random.choice([500, 800, 1000, 1500, 2500]), 100, "")

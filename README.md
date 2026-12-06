@@ -8,7 +8,7 @@ CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 Open [CafeQuick](https://cafequick-csp27.onrender.com/) and sign in with
 `student1@uni.edu`, `kitchen@uni.edu`, `cashier@uni.edu`, `manager@uni.edu`, or
 `admin@uni.edu`. The demo password for all five accounts is
-`CafeQuick-Demo-Only-2026!`. Each wallet opens with 50 JD. Use **Switch account**
+`CafeQuick-Demo-Only-2026!`. Customer wallets open with 50 JD. Use **Switch account**
 to return to the sign-in form.
 
 Select **Create account** to register a new customer. New demo customers also
@@ -313,7 +313,7 @@ All endpoints except `/signup` need the `X-User-Email` header. Interactive docs:
 |---|---|---|---|
 | `POST /signup` | public | FR-01, FR-04 | Create a customer account with an opening balance. |
 | `GET /me` | any | FR-01 | Name, role, wallet balance, block status, strikes in 30 days. |
-| `GET /wallet/history` | any | FR-04 | Balance and the last 30 ledger rows. |
+| `GET /wallet/history` | customer | FR-04 | Balance and the last 30 ledger rows. |
 | `GET /menu` | any | FR-02, FR-14 | Customers see available items in stock. Kitchen, manager and admin see all. |
 | `POST /menu` | manager | FR-02 | Create an item. |
 | `PUT /menu/{id}` | manager | FR-02 | Edit name, price, tags; can re-enable but not hide an item. |

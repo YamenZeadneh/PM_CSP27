@@ -106,7 +106,7 @@ def test_local_registration_and_password_sign_in(engine):
         assert client.post("/auth/local/register", json=registration, headers=headers).status_code == 409
 
 
-def test_demo_roles_receive_one_opening_credit(engine, client, monkeypatch):
+def test_only_demo_customers_receive_one_opening_credit(engine, client, monkeypatch):
     headers = {"X-CafeQuick-Request": "1"}
     login_url = "/auth/demo/login"
     admin = {"email": "admin@uni.edu", "password": "CafeQuick-Demo-Only-2026!"}
@@ -122,6 +122,12 @@ def test_demo_roles_receive_one_opening_credit(engine, client, monkeypatch):
         me = client.get("/me").json()
         assert me["email"] == email
         assert me["role"] == role.value
+        if role != Role.customer:
+            assert me["balance"] == 0
+            assert client.get("/wallet/history").status_code == 403
+            with Session(engine) as db:
+                assert db.exec(select(Wallet).where(Wallet.user_id == me["id"])).first() is None
+            continue
         assert me["balance"] == 50_000
         assert balance_and_ledger(engine, me["id"]) == (50_000, 50_000)
         assert client.post(login_url, json=login, headers=headers).status_code == 200
@@ -129,6 +135,14 @@ def test_demo_roles_receive_one_opening_credit(engine, client, monkeypatch):
             wallet = db.exec(select(Wallet).where(Wallet.user_id == me["id"])).one()
             entries = db.exec(select(WalletTransaction).where(WalletTransaction.wallet_id == wallet.id)).all()
             assert len(entries) == 1
+
+
+def test_existing_staff_wallet_is_not_exposed(engine, client):
+    staff_id = make_user(engine, "manager@uni.edu", Role.manager, balance=50_000)
+    headers = H("manager@uni.edu")
+    assert client.get("/me", headers=headers).json()["balance"] == 0
+    assert client.get("/wallet/history", headers=headers).status_code == 403
+    assert balance_and_ledger(engine, staff_id) == (50_000, 50_000)
 
 
 def test_demo_login_preserves_existing_account_and_wallet(engine, client, monkeypatch):

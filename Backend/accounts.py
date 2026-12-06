@@ -1,9 +1,9 @@
-"""Account information; provisioning is exclusively via verified OIDC (FR-01)."""
+"""Account details and customer wallet history."""
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
-from cafequick_db import Strike, Wallet, WalletTransaction
+from cafequick_db import Role, Strike, Wallet, WalletTransaction
 
 
 def make_accounts_router(get_db, current_user) -> APIRouter:
@@ -11,7 +11,9 @@ def make_accounts_router(get_db, current_user) -> APIRouter:
 
     @router.get("/me")
     def me(user=Depends(current_user), db: Session = Depends(get_db)):
-        wallet = db.scalar(select(Wallet).where(Wallet.user_id == user.id))
+        wallet = None
+        if user.role == Role.customer:
+            wallet = db.scalar(select(Wallet).where(Wallet.user_id == user.id))
         # NEW: strikes in the last 30 days (FR-09 counts the same window), shown in the customer UI
         strikes = db.scalar(select(func.count(Strike.id)).where(
             Strike.user_id == user.id, Strike.time >= datetime.now() - timedelta(days=30)))
@@ -22,6 +24,8 @@ def make_accounts_router(get_db, current_user) -> APIRouter:
 
     @router.get("/wallet/history")
     def wallet_history(user=Depends(current_user), db: Session = Depends(get_db)):
+        if user.role != Role.customer:
+            raise HTTPException(403, "Wallets are for customers")
         wallet = db.scalar(select(Wallet).where(Wallet.user_id == user.id))
         if not wallet:
             return {"balance": 0, "transactions": []}
