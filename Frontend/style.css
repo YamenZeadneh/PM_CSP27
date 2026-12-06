@@ -132,7 +132,6 @@ pre { background: #1e1e1e; color: #ddd; padding: 12px; border-radius: 8px; overf
 /* ---- NEW: sign-in / create account, header user box, wallet ---- */
 .auth { max-width: 420px; margin: 24px auto; padding: 0 16px; }
 .auth .card h2 { margin-top: 0; }
-#demoAccounts h3 { margin: 16px 0 8px; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
 .amounts { margin-bottom: 8px; }
 .who { margin-left: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

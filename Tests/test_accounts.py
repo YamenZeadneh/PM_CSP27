@@ -108,18 +108,36 @@ def test_local_registration_and_password_sign_in(engine):
 
 def test_demo_roles_receive_one_opening_credit(engine, client, monkeypatch):
     headers = {"X-CafeQuick-Request": "1"}
-    assert client.post("/auth/demo/admin", headers=headers).status_code == 404
+    login_url = "/auth/demo/login"
+    admin = {"email": "admin@uni.edu", "password": "CafeQuick-Demo-Only-2026!"}
+    assert client.post(login_url, json=admin, headers=headers).status_code == 404
     monkeypatch.setattr(auth, "DEMO_MODE", True)
-    assert client.post("/auth/demo/admin").status_code == 403
+    assert client.post(login_url, json=admin).status_code == 403
+    assert client.post(login_url, json={**admin, "password": "wrong"}, headers=headers).status_code == 401
+    assert client.post("/auth/demo/admin", headers=headers).status_code in (404, 405)
     assert client.get("/auth/options").json() == {"demo": True, "oidc_signup": False}
-    for role in Role:
-        assert client.post(f"/auth/demo/{role.value}", headers=headers).status_code == 200
+    for email, role in auth.DEMO_ACCOUNTS.items():
+        login = {**admin, "email": email}
+        assert client.post(login_url, json=login, headers=headers).status_code == 200
         me = client.get("/me").json()
+        assert me["email"] == email
         assert me["role"] == role.value
         assert me["balance"] == 50_000
         assert balance_and_ledger(engine, me["id"]) == (50_000, 50_000)
-        assert client.post(f"/auth/demo/{role.value}", headers=headers).status_code == 200
+        assert client.post(login_url, json=login, headers=headers).status_code == 200
         with Session(engine) as db:
             wallet = db.exec(select(Wallet).where(Wallet.user_id == me["id"])).one()
             entries = db.exec(select(WalletTransaction).where(WalletTransaction.wallet_id == wallet.id)).all()
             assert len(entries) == 1
+
+
+def test_demo_login_preserves_existing_account_and_wallet(engine, client, monkeypatch):
+    monkeypatch.setattr(auth, "DEMO_MODE", True)
+    customer_id = make_user(engine, "customer@cafequick.invalid", balance=47_500)
+    response = client.post("/auth/demo/login", headers={"X-CafeQuick-Request": "1"}, json={
+        "email": " STUDENT1@uni.edu ", "password": "CafeQuick-Demo-Only-2026!",
+    })
+    assert response.status_code == 200
+    me = client.get("/me").json()
+    assert (me["email"], me["id"], me["balance"]) == ("student1@uni.edu", customer_id, 47_500)
+    assert balance_and_ledger(engine, customer_id) == (47_500, 47_500)

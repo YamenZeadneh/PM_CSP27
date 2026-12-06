@@ -163,37 +163,20 @@ async function signOut() {
 $("inForm").onsubmit = (e) => { e.preventDefault(); location.assign("/auth/login"); };
 $("signOut").onclick = (event) => whilePending(event.currentTarget, signOut);
 
-if ($("demoAccounts")) {
+if ($("demoLogin")) {
+  bindForm("demoLogin", async (form) => {
+    const result = await api("POST", "/auth/demo/login", Object.fromEntries(new FormData(form)));
+    if (result.ok) {
+      form.reset();
+      await restoreSession();
+    }
+  });
   fetch("/auth/options").then((response) => response.json()).then((options) => {
     if (options.demo) {
       $("inForm").hidden = true;
       $("otherPage").hidden = true;
       $("signOut").textContent = "Switch account";
-      const accounts = $("demoAccounts");
-      accounts.innerHTML = `
-        <h2>CafeQuick demo</h2>
-        <p class="hint">Choose an account to start. Each demo wallet starts with 50 JD.</p>
-        <button type="button" class="wide" data-role="customer">Enter as customer</button>
-        <h3>Staff accounts</h3>
-        <div class="seg">
-          <button type="button" class="ghost" data-role="kitchen">Kitchen</button>
-          <button type="button" class="ghost" data-role="cashier">Cashier</button>
-          <button type="button" class="ghost" data-role="manager">Manager</button>
-          <button type="button" class="ghost" data-role="admin">Admin</button>
-        </div>`;
-      accounts.hidden = false;
-      const buttons = accounts.querySelectorAll("button");
-      for (const button of buttons) {
-        button.addEventListener("click", async () => {
-          buttons.forEach((control) => { control.disabled = true; });
-          try {
-            const result = await api("POST", "/auth/demo/" + button.dataset.role);
-            if (result.ok) await restoreSession();
-          } finally {
-            buttons.forEach((control) => { control.disabled = false; });
-          }
-        });
-      }
+      $("demoLogin").hidden = false;
     } else if (options.oidc_signup && $("hostedSignup")) {
       $("signinHint").textContent = "Sign in with your CafeQuick account or create a new one.";
       $("oidcLogin").textContent = "Sign in";

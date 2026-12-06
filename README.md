@@ -3,6 +3,14 @@
 # PM_CSP27
 CafeQuick: Cafeteria Pre-Order & Pickup System (SE440 capstone, JUST)
 
+## Live course demo
+
+Open [CafeQuick](https://cafequick-csp27.onrender.com/) and sign in with
+`student1@uni.edu`, `kitchen@uni.edu`, `cashier@uni.edu`, `manager@uni.edu`, or
+`admin@uni.edu`. The demo password for all five accounts is
+`CafeQuick-Demo-Only-2026!`. Each wallet opens with 50 JD. Use **Switch account**
+to return to the sign-in form.
+
 ## Code Status
 
 **Reviewed:** 2026-12-06 — integrated MVP and NFR implementation; release acceptance remains incomplete.  

@@ -29,6 +29,14 @@ LOCAL_HTTP = os.environ.get("CAFEQUICK_LOCAL_HTTP") == "1"
 OIDC_SIGNUP = os.environ.get("CAFEQUICK_OIDC_SIGNUP") == "1"
 DEMO_EMAIL_DOMAIN = "@cafequick.invalid"
 DEMO_STARTING_BALANCE = 50_000
+DEMO_PASSWORD = b"CafeQuick-Demo-Only-2026!"
+DEMO_ACCOUNTS = {
+    "student1@uni.edu": Role.customer,
+    "kitchen@uni.edu": Role.kitchen,
+    "cashier@uni.edu": Role.cashier,
+    "manager@uni.edu": Role.manager,
+    "admin@uni.edu": Role.admin,
+}
 
 oauth = OAuth()
 oauth.register(
@@ -51,7 +59,7 @@ def session_email(request: Request) -> str:
         not isinstance(email, str)
         or not isinstance(expires, (int, float))
         or expires <= time.time()
-        or (DEMO_MODE and not email.endswith(DEMO_EMAIL_DOMAIN))
+        or (DEMO_MODE and email not in DEMO_ACCOUNTS)
     ):
         request.session.clear()
         raise HTTPException(401, "Sign in to CafeQuick")
@@ -113,12 +121,15 @@ def start_session(request: Request, email: str):
     request.session.update(email=email, expires=int(time.time()) + SESSION_SECONDS)
 
 
-def provision_demo_account(db: Session, role: Role) -> str:
-    email = role.value + DEMO_EMAIL_DOMAIN
+def provision_demo_account(db: Session, email: str, role: Role):
     for attempt in range(2):
         try:
             with db.begin():
                 user = db.scalar(select(User).where(User.email == email))
+                if user is None:
+                    user = db.scalar(select(User).where(User.email == role.value + DEMO_EMAIL_DOMAIN))
+                    if user is not None:
+                        user.email = email
                 if user is None:
                     user = User(name=f"Demo {role.value.title()}", email=email, role=role)
                     db.add(user)
@@ -131,7 +142,7 @@ def provision_demo_account(db: Session, role: Role) -> str:
                     db.add(AuditEntry(actor_id=user.id, action="ACCOUNT_CREATED", target=f"user:{user.id}"))
                 if user.role != role:
                     raise HTTPException(409, "Demo account has an unexpected role")
-            return email
+            return
         except IntegrityError:
             if attempt:
                 raise HTTPException(409, "Demo account is being prepared. Please retry.")
@@ -215,13 +226,18 @@ def install_auth(app, get_db, get_engine=None):
     def auth_options():
         return {"demo": DEMO_MODE, "oidc_signup": OIDC_SIGNUP and not DEMO_MODE}
 
-    @app.post("/auth/demo/{role}")
-    def demo_login(role: Role, request: Request, db: Session = Depends(get_db)):
+    @app.post("/auth/demo/login")
+    def demo_login(data: LocalLogin, request: Request, db: Session = Depends(get_db)):
         if not DEMO_MODE:
             raise HTTPException(404)
         if request.headers.get("X-CafeQuick-Request") != "1":
             raise HTTPException(403, "Missing CSRF protection header")
-        start_session(request, provision_demo_account(db, role))
+        email = data.email.strip().lower()
+        role = DEMO_ACCOUNTS.get(email)
+        if role is None or not hmac.compare_digest(data.password.get_secret_value().encode(), DEMO_PASSWORD):
+            raise HTTPException(401, "Wrong email or password")
+        provision_demo_account(db, email, role)
+        start_session(request, email)
         return {"status": "signed_in"}
 
     @app.get("/auth/login")

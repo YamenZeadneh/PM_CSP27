@@ -24,7 +24,13 @@
   <!-- ===== Sign-in (shown until the user signs in) ===== -->
   <section id="auth" class="auth" tabindex="-1">
     <p id="sessionNote" class="warn" role="status" hidden></p>
-    <div id="demoAccounts" class="card" hidden></div>
+    <form id="demoLogin" class="card" hidden>
+      <h2>Sign in to CafeQuick</h2>
+      <p class="hint">Use a demo email and password from the README.</p>
+      <label>Email <input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit" class="wide">Sign in</button>
+    </form>
     <form id="inForm" class="card">
       <h2>Staff sign-in</h2>
       <p class="hint">Use your simulated university account. Authentication is handled by the university identity provider.</p>
