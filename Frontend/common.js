@@ -48,9 +48,8 @@ async function api(method, path, body, opts = {}) {
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({})); // error responses are JSON too
-    output.textContent = `${method} ${path} -> HTTP ${res.status}\n` +
-      (body ? "\nRequest:\n" + JSON.stringify(body, null, 2) : "") +
-      "\n\nResponse:\n" + JSON.stringify(data, null, 2);
+    // Never copy wallet data, e-mail or pickup codes into a diagnostic panel.
+    output.textContent = method + " " + path.split("?")[0] + " -> HTTP " + res.status;
     if (!res.ok) {
       if (res.status === 401 && me) { location.reload(); }
       const d = data.detail;   // FastAPI: string, or a list for 422 validation errors
@@ -142,7 +141,7 @@ function showTab(id) {
     const p = $("tab-" + t.id);          // null on the page that does not have this screen
     if (p) p.hidden = t.id !== id;
     const b = $("t-" + t.id);
-    if (b) b.setAttribute("aria-selected", String(t.id === id));
+    if (b) { b.setAttribute("aria-selected", String(t.id === id)); b.tabIndex = t.id === id ? 0 : -1; }
   });
   TABS.find((t) => t.id === id).load();
 }
@@ -153,6 +152,16 @@ function buildTabs() {
     .join("");
   showTab(mine[0].id);
 }
+$("tabs").addEventListener("keydown", (e) => {
+  const tabs = [...$("tabs").querySelectorAll('[role="tab"]')];
+  const index = tabs.indexOf(document.activeElement);
+  if (index < 0 || !["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
+  e.preventDefault();
+  const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 :
+    (index + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  showTab(tabs[next].dataset.tab);
+  tabs[next].focus();
+});
 $("tabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tab]");
   if (b) showTab(b.dataset.tab);
