@@ -1,0 +1,76 @@
+# Pilot stack. Requires an HTTPS OIDC issuer and a configured DNS hostname.
+# No public database/API ports and no development realm imported.
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cafequick
+      POSTGRES_USER: cafequick
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong database password}
+      TZ: Asia/Amman
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cafequick -d cafequick"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://cafequick:${POSTGRES_PASSWORD:?Required}@db:5432/cafequick
+      SESSION_SECRET: ${SESSION_SECRET:?Required}
+      PUBLIC_BASE_URL: https://${CAFEQUICK_HOST:?Required}
+      OIDC_ISSUER: ${OIDC_ISSUER:?HTTPS issuer required}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-cafequick}
+      CAFEQUICK_WORKING_DAYS: ${CAFEQUICK_WORKING_DAYS:-0,1,2,3,6}
+      TZ: Asia/Amman
+    command: ["sh", "-ec", "python Operations/initialize.py && exec python -m uvicorn Backend.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*' --no-access-log"]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      CAFEQUICK_HOST: ${CAFEQUICK_HOST:?Required}
+    ports:
+      - "${HTTP_BIND:-127.0.0.1}:80:80"
+      - "${HTTP_BIND:-127.0.0.1}:443:443"
+    volumes:
+      - ./Operations/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+  backup:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGDATABASE: cafequick
+      PGUSER: cafequick
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Required}
+      TZ: Asia/Amman
+      CAFEQUICK_WORKING_DAYS: ${CAFEQUICK_WORKING_DAYS:-0,1,2,3,6}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./Operations/backup.sh:/backup.sh:ro
+      - backup_data:/backups
+    command: ["sh", "/backup.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
+  backup_data:
