@@ -16,6 +16,7 @@ from typing import List, Optional
 from pydantic import NaiveDatetime  # naive (no timezone) datetimes, newer SQLModel requires this annotation
 # CHANGED: Index, event, text added; UniqueConstraint is no longer used (replaced by a partial unique index)
 from sqlalchemy import CheckConstraint, Index, event, text
+from sqlalchemy.engine import make_url
 from sqlmodel import Field, Relationship, Session, SQLModel, create_engine, select
 
 # ---------------------------------------------------------------- enums
@@ -142,7 +143,15 @@ class AuditEntry(SQLModel, table=True):
 # e.g. postgresql+psycopg://user:pass@localhost/cafequick  (pip install "psycopg[binary]").
 # The default stays SQLite for development.
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///cafequick_test.db")
-engine = create_engine(DATABASE_URL, echo=False)
+DEMO_MODE = os.environ.get("CAFEQUICK_DEMO_MENU") == "1"
+DEMO_SCHEMA = "cafequick_demo"
+database_url = make_url(DATABASE_URL)
+connect_args = (
+    {"options": f"-csearch_path={DEMO_SCHEMA}"}
+    if DEMO_MODE and database_url.get_backend_name() == "postgresql"
+    else {}
+)
+engine = create_engine(database_url, connect_args=connect_args)
 
 # NEW: SQLite ignores foreign keys unless this is switched on for every connection.
 # PostgreSQL always enforces them, so this makes development behave like the pilot.

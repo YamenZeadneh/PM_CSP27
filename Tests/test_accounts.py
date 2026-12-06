@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 from Backend import auth, main
-from cafequick_db import Role, User, Wallet
+from cafequick_db import Role, User, Wallet, WalletTransaction
 from conftest import H, balance_and_ledger, make_user
 
 
@@ -104,3 +104,22 @@ def test_local_registration_and_password_sign_in(engine):
         assert client.post("/auth/local/login", json=credentials, headers=headers).status_code == 200
         assert client.get("/me").json()["id"] == account["id"]
         assert client.post("/auth/local/register", json=registration, headers=headers).status_code == 409
+
+
+def test_demo_roles_receive_one_opening_credit(engine, client, monkeypatch):
+    headers = {"X-CafeQuick-Request": "1"}
+    assert client.post("/auth/demo/admin", headers=headers).status_code == 404
+    monkeypatch.setattr(auth, "DEMO_MODE", True)
+    assert client.post("/auth/demo/admin").status_code == 403
+    assert client.get("/auth/options").json() == {"demo": True, "oidc_signup": False}
+    for role in Role:
+        assert client.post(f"/auth/demo/{role.value}", headers=headers).status_code == 200
+        me = client.get("/me").json()
+        assert me["role"] == role.value
+        assert me["balance"] == 50_000
+        assert balance_and_ledger(engine, me["id"]) == (50_000, 50_000)
+        assert client.post(f"/auth/demo/{role.value}", headers=headers).status_code == 200
+        with Session(engine) as db:
+            wallet = db.exec(select(Wallet).where(Wallet.user_id == me["id"])).one()
+            entries = db.exec(select(WalletTransaction).where(WalletTransaction.wallet_id == wallet.id)).all()
+            assert len(entries) == 1

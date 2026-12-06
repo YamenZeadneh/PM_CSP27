@@ -16,7 +16,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from cafequick_db import AuditEntry, LocalCredential, Role, User, Wallet
+from cafequick_db import (
+    DEMO_MODE, AuditEntry, LocalCredential, Role, TxKind, User, Wallet, WalletTransaction,
+)
 
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "")
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
@@ -25,6 +27,8 @@ OIDC_CLIENT_ID = os.environ.get("OIDC_CLIENT_ID", "cafequick")
 SESSION_SECONDS = 1800
 LOCAL_HTTP = os.environ.get("CAFEQUICK_LOCAL_HTTP") == "1"
 OIDC_SIGNUP = os.environ.get("CAFEQUICK_OIDC_SIGNUP") == "1"
+DEMO_EMAIL_DOMAIN = "@cafequick.invalid"
+DEMO_STARTING_BALANCE = 50_000
 
 oauth = OAuth()
 oauth.register(
@@ -43,9 +47,14 @@ def session_email(request: Request) -> str:
     """Only trust the signed, time-limited session created after verified OIDC."""
     email = request.session.get("email")
     expires = request.session.get("expires", 0)
-    if not isinstance(email, str) or not isinstance(expires, (int, float)) or expires <= time.time():
+    if (
+        not isinstance(email, str)
+        or not isinstance(expires, (int, float))
+        or expires <= time.time()
+        or (DEMO_MODE and not email.endswith(DEMO_EMAIL_DOMAIN))
+    ):
         request.session.clear()
-        raise HTTPException(401, "Sign in through university SSO")
+        raise HTTPException(401, "Sign in to CafeQuick")
     # A cross-origin form cannot attach this header; no CORS permission is granted.
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("X-CafeQuick-Request") != "1":
         raise HTTPException(403, "Missing CSRF protection header")
@@ -104,6 +113,30 @@ def start_session(request: Request, email: str):
     request.session.update(email=email, expires=int(time.time()) + SESSION_SECONDS)
 
 
+def provision_demo_account(db: Session, role: Role) -> str:
+    email = role.value + DEMO_EMAIL_DOMAIN
+    for attempt in range(2):
+        try:
+            with db.begin():
+                user = db.scalar(select(User).where(User.email == email))
+                if user is None:
+                    user = User(name=f"Demo {role.value.title()}", email=email, role=role)
+                    db.add(user)
+                    db.flush()
+                    wallet = Wallet(user_id=user.id, balance=DEMO_STARTING_BALANCE)
+                    db.add(wallet)
+                    db.flush()
+                    db.add(WalletTransaction(wallet_id=wallet.id, kind=TxKind.topup,
+                                             amount=DEMO_STARTING_BALANCE, reference="demo:opening"))
+                    db.add(AuditEntry(actor_id=user.id, action="ACCOUNT_CREATED", target=f"user:{user.id}"))
+                if user.role != role:
+                    raise HTTPException(409, "Demo account has an unexpected role")
+            return email
+        except IntegrityError:
+            if attempt:
+                raise HTTPException(409, "Demo account is being prepared. Please retry.")
+
+
 def install_local_accounts(app, get_db, get_engine):
     @app.on_event("startup")
     def create_local_credentials_table():
@@ -125,8 +158,8 @@ def install_local_accounts(app, get_db, get_engine):
         name = data.name.strip()
         if not name or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
             raise HTTPException(422, "Enter a name and valid email address")
-        if email.endswith("@uni.edu"):
-            raise HTTPException(422, "Use university sign-in for @uni.edu accounts")
+        if email.endswith(("@uni.edu", DEMO_EMAIL_DOMAIN)):
+            raise HTTPException(422, "Use a personal email address for local registration")
         password = data.password.get_secret_value()
         if not 12 <= len(password) <= 128:
             raise HTTPException(422, "Use a password between 12 and 128 characters")
@@ -175,15 +208,26 @@ def install_auth(app, get_db, get_engine=None):
         max_age=SESSION_SECONDS, same_site="lax",
         https_only=urlsplit(PUBLIC_BASE_URL).scheme == "https",
     )
-    if LOCAL_HTTP and urlsplit(PUBLIC_BASE_URL).hostname in {"localhost", "127.0.0.1"}:
+    if not DEMO_MODE and LOCAL_HTTP and urlsplit(PUBLIC_BASE_URL).hostname in {"localhost", "127.0.0.1"}:
         install_local_accounts(app, get_db, get_engine)
 
     @app.get("/auth/options")
     def auth_options():
-        return {"oidc_signup": OIDC_SIGNUP}
+        return {"demo": DEMO_MODE, "oidc_signup": OIDC_SIGNUP and not DEMO_MODE}
+
+    @app.post("/auth/demo/{role}")
+    def demo_login(role: Role, request: Request, db: Session = Depends(get_db)):
+        if not DEMO_MODE:
+            raise HTTPException(404)
+        if request.headers.get("X-CafeQuick-Request") != "1":
+            raise HTTPException(403, "Missing CSRF protection header")
+        start_session(request, provision_demo_account(db, role))
+        return {"status": "signed_in"}
 
     @app.get("/auth/login")
     async def login(request: Request, signup: bool = False):
+        if DEMO_MODE:
+            return RedirectResponse("/", status_code=303)
         request.session.clear()
         # Authlib generates state, nonce and PKCE verifier and keeps them in the signed session.
         try:
@@ -197,6 +241,8 @@ def install_auth(app, get_db, get_engine=None):
 
     @app.get("/auth/callback")
     async def callback(request: Request, db: Session = Depends(get_db)):
+        if DEMO_MODE:
+            return RedirectResponse("/", status_code=303)
         try:
             # Authlib checks state, exchanges the authorization code using PKCE and
             # verifies the ID token signature, issuer, audience, expiry and nonce.
