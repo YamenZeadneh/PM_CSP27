@@ -8,7 +8,7 @@
 </head>
 <!-- data-page tells common.js which kind of account this page accepts -->
 <body data-page="staff">
-  <a class="skip" href="#content">Skip to content</a>
+  <a id="skip" class="skip" href="#content">Skip to content</a>
 
   <header class="top">
     <h1>CafeQuick Staff</h1>
@@ -21,7 +21,8 @@
   </header>
 
   <!-- ===== Sign-in (shown until the user signs in) ===== -->
-  <section id="auth" class="auth">
+  <section id="auth" class="auth" tabindex="-1">
+    <p id="sessionNote" class="warn" role="status" hidden></p>
     <form id="inForm" class="card">
       <h2>Staff sign-in</h2>
       <p class="hint">Use your simulated university account. Authentication is handled by the university identity provider.</p>
@@ -36,54 +37,54 @@
     <!-- ===== Screen 3: kitchen (kitchen, FR-06, FR-12) ===== -->
     <section id="tab-kitchen" class="panel" role="tabpanel" aria-labelledby="t-kitchen" hidden>
       <div class="head"><h2>Orders by slot</h2><button id="refreshKitchen" type="button" class="ghost">Refresh</button></div>
-      <div id="queueBox"></div>
+      <div id="queueBox" tabindex="-1"></div>
       <h2>Withdraw an item</h2>
-      <div id="withdrawBox" class="chips"></div>
+      <div id="withdrawBox" class="chips" tabindex="-1"></div>
     </section>
 
     <!-- ===== Screen 4: cashier (cashier, FR-07, FR-13) ===== -->
     <section id="tab-cashier" class="panel two" role="tabpanel" aria-labelledby="t-cashier" hidden>
-      <div class="card">
+      <form id="pickForm" class="card">
         <h2>Hand over an order</h2>
         <label>Order number
-          <input id="pickId" type="number" min="1" inputmode="numeric">
+          <input id="pickId" required type="number" min="1" inputmode="numeric">
         </label>
         <label>4-digit pickup code
-          <input id="pickCode" type="text" maxlength="4" inputmode="numeric" pattern="\d{4}" autocomplete="off">
+          <input id="pickCode" required type="text" maxlength="4" inputmode="numeric" pattern="\d{4}" autocomplete="off">
         </label>
-        <button id="pickBtn" type="button" class="wide">Hand over order</button>
-      </div>
-      <div class="card">
+        <button id="pickBtn" type="submit" class="wide">Hand over order</button>
+      </form>
+      <form id="topForm" class="card">
         <h2>Top up a wallet</h2>
         <label>Customer e-mail
-          <input id="topEmail" type="text">
+          <input id="topEmail" required type="email" autocomplete="off">
         </label>
         <label>Amount in fils (1 JD = 1000 fils)
-          <input id="topAmount" type="number" min="1" inputmode="numeric">
+          <input id="topAmount" required type="number" min="1" inputmode="numeric">
         </label>
-        <button id="topBtn" type="button" class="wide">Top up wallet</button>
-      </div>
+        <button id="topBtn" type="submit" class="wide">Top up wallet</button>
+      </form>
     </section>
 
     <!-- ===== Screen 5: manager (manager, FR-02, FR-11) ===== -->
     <section id="tab-report" class="panel" role="tabpanel" aria-labelledby="t-report" hidden>
       <div class="head">
         <h2>Daily report</h2>
-        <label class="inline">Day <input id="reportDay" type="date"></label>
+        <label class="inline">Day <input id="reportDay" required type="date"></label>
         <button id="reportBtn" type="button">Show report</button>
       </div>
-      <div id="reportBox"></div>
+      <div id="reportBox" aria-live="polite"></div>
       <div class="head"><h2>Today's stock</h2><button id="refreshStock" type="button" class="ghost">Refresh</button></div>
       <div id="stockBox" class="stack"></div>
       <!-- NEW: create a menu item (POST /menu) -->
       <h2>Add a menu item</h2>
-      <div class="card">
-        <label>Name <input id="newName" type="text" maxlength="60"></label>
-        <label>Price in fils (1 JD = 1000 fils) <input id="newPrice" type="number" min="0" inputmode="numeric"></label>
-        <label>Today's stock <input id="newStock" type="number" min="0" inputmode="numeric"></label>
+      <form id="newForm" class="card">
+        <label>Name <input id="newName" required type="text" maxlength="60"></label>
+        <label>Price in fils (1 JD = 1000 fils) <input id="newPrice" required type="number" min="0" inputmode="numeric"></label>
+        <label>Today's stock <input id="newStock" required type="number" min="0" inputmode="numeric"></label>
         <label>Tags (comma separated) <input id="newTags" type="text" placeholder="vegan,halal"></label>
-        <button id="newBtn" type="button" class="wide">Add item</button>
-      </div>
+        <button id="newBtn" type="submit" class="wide">Add item</button>
+      </form>
     </section>
 
     <!-- ===== Admin: audit log and uncollected job (admin, FR-16) ===== -->
@@ -93,7 +94,7 @@
         <label class="inline">Action <input id="auditAction" type="text" placeholder="e.g. ORDER_PLACED"></label>
         <button id="auditBtn" type="button">Load</button>
       </div>
-      <div class="scroll" id="auditBox"></div>
+      <div class="scroll" id="auditBox" tabindex="0" role="region" aria-label="Audit results"></div>
       <h2>Uncollected-orders job</h2>
       <button id="jobBtn" type="button" class="ghost">Run job now</button>
     </section>

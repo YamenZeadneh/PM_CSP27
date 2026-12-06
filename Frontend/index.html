@@ -8,7 +8,7 @@
 </head>
 <!-- data-page tells common.js which kind of account this page accepts -->
 <body data-page="customer">
-  <a class="skip" href="#content">Skip to content</a>
+  <a id="skip" class="skip" href="#content">Skip to content</a>
 
   <header class="top">
     <h1>CafeQuick</h1>
@@ -22,7 +22,8 @@
   </header>
 
   <!-- ===== Sign-in and sign-up (shown until the user signs in) ===== -->
-  <section id="auth" class="auth">
+  <section id="auth" class="auth" tabindex="-1">
+    <p id="sessionNote" class="warn" role="status" hidden></p>
     <form id="inForm" class="card">
       <h2>Sign in</h2>
       <p id="signinHint" class="hint">Use your simulated university account. Authentication is handled by the university identity provider.</p>
@@ -60,8 +61,10 @@
     <section id="tab-order" class="panel order" role="tabpanel" aria-labelledby="t-order" hidden>
       <div class="main">
         <h2>Pickup time</h2>
+        <label>Pickup date <input id="pickupDay" type="date"></label>
         <p class="hint">The bar shows how full a slot is. Orders close 20 minutes before the slot starts.</p>
-        <div id="slotBox" class="slots"></div>
+        <p id="slotStatus" class="hint" role="status"></p>
+        <div id="slotBox" class="slots" role="group" aria-label="Pickup times"></div>
 
         <div class="head">
           <h2>Menu</h2>
@@ -72,17 +75,14 @@
 
       <aside id="cart" class="card cart">
         <h2>Your order</h2>
-        <!-- Pickup slot: step=900 seconds gives 15-minute steps. Filled by the slot buttons. -->
-        <label>Pickup time
-          <input id="slot" type="datetime-local" step="900">
-        </label>
+        <p id="pickupSummary" class="hint">Choose a pickup time.</p>
         <!-- Order lines: 1 to 5 rows (matches max_length=5 in OrderIn) -->
         <div id="lines"></div>
         <p id="empty" class="hint">Choose up to 5 items from the menu.</p>
         <p id="cartLimit" class="warn" hidden>Choose 1–5 total items; check stock and quantities.</p>
         <p id="short" class="warn" hidden>Your wallet balance is lower than this order. A cashier can top it up.</p>
         <p class="total"><span>Total</span><strong id="total">0.000 JD</strong></p>
-        <button id="send" type="button" class="wide">Place order</button>
+        <button id="send" type="button" class="wide" disabled>Place order</button>
       </aside>
 
       <!-- Phone only: sticky summary that jumps to the order box -->
@@ -92,14 +92,14 @@
     <!-- ===== Screen 2: my orders (customer, FR-05, FR-06) ===== -->
     <section id="tab-mine" class="panel" role="tabpanel" aria-labelledby="t-mine" hidden>
       <div class="head"><h2>My orders</h2><button id="refreshMine" type="button" class="ghost">Refresh</button></div>
-      <div id="mineBox" class="stack"></div>
+      <div id="mineBox" class="stack" tabindex="-1"></div>
     </section>
 
 
     <!-- ===== Screen: wallet (customer) ===== -->
     <section id="tab-wallet" class="panel" role="tabpanel" aria-labelledby="t-wallet" hidden>
       <div class="head"><h2>Wallet</h2><button id="refreshWallet" type="button" class="ghost">Refresh</button></div>
-      <div id="walletBox"></div>
+      <div id="walletBox" aria-live="polite"></div>
     </section>
 
     </main>

@@ -4,7 +4,6 @@
 // customer.js and staff.js.
 // ======================================================================================
 // ---- element references (an element is null on the page that does not have it) ----
-const slotInput = document.getElementById("slot");
 const linesDiv = document.getElementById("lines");
 const statusDiv = document.getElementById("status");
 const output = document.getElementById("output");
@@ -60,7 +59,7 @@ async function api(method, path, body, opts = {}) {
     return { ok: res.ok, status: res.status, data: data };
   } catch (err) {
     // Network error or CORS block (backend must allow this page's origin)
-    toast("Cannot reach the server. Is uvicorn running?", false);
+    if (!opts.quiet) toast("Cannot reach CafeQuick. Check your connection and try again.", false);
     output.textContent = String(err);
     return { ok: false, status: 0, data: null };
   }
@@ -72,6 +71,38 @@ const hhmm = (iso) => iso.slice(11, 16);
 const actBtn = (action, id, label, cls = "") =>
   `<button type="button" class="small ${cls}" data-action="${action}" data-id="${esc(id)}">${esc(label)}</button>`;
 const empty = (text) => `<p class="hint">${esc(text)}</p>`;
+
+const rendered = new WeakMap();
+function renderResults(id, html) {
+  const box = $(id);
+  if (rendered.get(box) === html) return;
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset : null;
+  box.innerHTML = html;
+  rendered.set(box, html);
+  if (focused?.action) {
+    const replacement = [...box.querySelectorAll("[data-action]")].find((button) =>
+      button.dataset.action === focused.action && button.dataset.id === focused.id);
+    (replacement || box).focus({preventScroll: true});
+  }
+}
+
+async function whilePending(button, action) {
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    return await action();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function bindForm(id, submit) {
+  const form = $(id);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    whilePending(event.submitter || form.querySelector("button"), () => submit(form));
+  });
+}
 
 
 // ======================================================================================
@@ -94,8 +125,11 @@ function renderHeader() {
   }
 }
 // Re-read the balance (after ordering, cancelling...) and redraw what depends on it
-async function refreshMe() {
-  const r = await api("GET", "/me");
+let profileRequest = 0;
+async function refreshMe(quiet = false) {
+  const request = ++profileRequest;
+  const r = await api("GET", "/me", null, {quiet});
+  if (request !== profileRequest) return;
   if (!r.ok) return;
   me = r.data;
   renderHeader();
@@ -103,7 +137,14 @@ async function refreshMe() {
 }
 async function restoreSession() {
   const r = await api("GET", "/me", null, {quiet: true});
-  if (!r.ok) return;
+  if (!r.ok) {
+    if (r.status !== 401) {
+      $("sessionNote").textContent = "Could not check your session. Reload the page to try again.";
+      $("sessionNote").hidden = false;
+    }
+    return;
+  }
+  $("sessionNote").hidden = true;
   const isCustomer = r.data.role === "customer";
   if ((PAGE === "customer") !== isCustomer) {
     location.replace(isCustomer ? "/index.html" : "/staff.html");
@@ -120,7 +161,7 @@ async function signOut() {
   if (r.ok) location.reload();
 }
 $("inForm").onsubmit = (e) => { e.preventDefault(); location.assign("/auth/login"); };
-$("signOut").onclick = signOut;
+$("signOut").onclick = (event) => whilePending(event.currentTarget, signOut);
 
 if ($("localAccounts")) {
   fetch("/auth/options").then((response) => response.json()).then((options) => {
@@ -134,20 +175,12 @@ if ($("localAccounts")) {
     $("localAccounts").hidden = !response.ok;
   }).catch(() => {});
   for (const [id, action] of [["localLogin", "login"], ["localRegister", "register"]]) {
-    const form = $(id);
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const button = form.querySelector("button");
-      button.disabled = true;
-      try {
-        const body = Object.fromEntries(new FormData(form));
-        const result = await api("POST", "/auth/local/" + action, body);
-        if (result.ok) {
-          form.reset();
-          await restoreSession();
-        }
-      } finally {
-        button.disabled = false;
+    bindForm(id, async (form) => {
+      const body = Object.fromEntries(new FormData(form));
+      const result = await api("POST", "/auth/local/" + action, body);
+      if (result.ok) {
+        form.reset();
+        await restoreSession();
       }
     });
   }
@@ -163,7 +196,7 @@ const TABS = [
   { id: "kitchen", label: "Kitchen",   role: "kitchen",  load: () => { loadQueue(); loadWithdraw(); } },
   { id: "cashier", label: "Cashier",   role: "cashier",  load: () => {} },
   { id: "report",  label: "Report",    role: "manager",  load: () => { loadReport(); loadStock(); } },
-  { id: "admin",   label: "Admin",     role: "admin",    load: () => {} },
+  { id: "admin",   label: "Admin",     role: "admin",    load: () => loadAudit() },
 ];
 
 function showTab(id) {
@@ -179,7 +212,7 @@ function showTab(id) {
 function buildTabs() {
   const mine = TABS.filter((t) => t.role === me.role);
   $("tabs").innerHTML = mine
-    .map((t) => `<button type="button" role="tab" id="t-${t.id}" aria-selected="false" data-tab="${t.id}">${esc(t.label)}</button>`)
+    .map((t) => `<button type="button" role="tab" id="t-${t.id}" aria-controls="tab-${t.id}" aria-selected="false" data-tab="${t.id}">${esc(t.label)}</button>`)
     .join("");
   showTab(mine[0].id);
 }
@@ -195,18 +228,22 @@ $("tabs").addEventListener("keydown", (e) => {
 });
 $("tabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tab]");
-  if (b) showTab(b.dataset.tab);
+  if (b && b.dataset.tab !== activeTab) showTab(b.dataset.tab);
 });
+$("skip").onclick = (event) => {
+  event.preventDefault();
+  (me ? $("content") : $("auth")).focus();
+};
 
 // Customer "My orders" and the kitchen queue refresh themselves every 15 s
 setInterval(() => {
   if (document.hidden || !me) return;
   if (me.role === "customer") {
     loadReadyNotices();
-    refreshMe();
-    if (activeTab === "mine") loadMine();
+    refreshMe(true);
+    if (activeTab === "mine") loadMine(true);
   }
-  if (activeTab === "kitchen") loadQueue();
+  if (activeTab === "kitchen") loadQueue(true);
 }, 15000);
 
 // ======================================================================================
@@ -216,30 +253,46 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-action]");
   if (!b) return;
   const id = b.dataset.id;
-  switch (b.dataset.action) {
-    case "add-item": addLine(id, 1); break;
-    case "pick-slot": slotInput.value = id.slice(0, 16); markSlot(); break;   // "...T10:00:00" -> "...T10:00"
-    case "cancel":
-      if ((await api("POST", `/orders/${id}/cancel`, null, { ok: (d) => "Order cancelled. Refunded " + jd(d.refunded) })).ok) { loadMine(); refreshMe(); }
-      break;
-    case "preparing":
-    case "ready":
-      if ((await api("POST", `/orders/${id}/${b.dataset.action}`, null, { ok: "Order #" + id + " is now " + (b.dataset.action) + "." })).ok) loadQueue();
-      break;
-    case "withdraw":
-      if ((await api("POST", `/menu/${id}/withdraw`, null, { ok: (d) => "Item withdrawn. " + d.cancelled_orders.length + " order(s) refunded." })).ok) { loadWithdraw(); loadQueue(); }
-      break;
-    case "set-stock":
-      if ((await api("PUT", `/menu/${id}/stock`, { stock: Number($("stock-" + id).value) }, { ok: "Stock saved." })).ok) loadStock();
-      break;
-    case "save-item":     // NEW: edit name, price, tags (PUT /menu/{id})
-      if ((await api("PUT", `/menu/${id}`, { name: $("name-" + id).value, price: Number($("price-" + id).value),
-          tags: $("tags-" + id).value }, { ok: "Item saved." })).ok) loadStock();
-      break;
-    case "enable-item":   // NEW: bring a withdrawn item back (PUT /menu/{id} with available: true)
-      if ((await api("PUT", `/menu/${id}`, { available: true }, { ok: "Item is available again." })).ok) loadStock();
-      break;
-  }
+  if (b.dataset.action === "add-item") { addLine(id, 1); return; }
+  if (b.dataset.action === "pick-slot") { pickSlot(id); return; }
+  await whilePending(b, async () => {
+    switch (b.dataset.action) {
+      case "cancel":
+        if (!confirm("Cancel order #" + id + "?")) return;
+        if ((await api("POST", `/orders/${id}/cancel`, null, { ok: (d) => "Order cancelled. Refunded " + jd(d.refunded) })).ok) await Promise.all([loadMine(), refreshMe(), loadReadyNotices()]);
+        break;
+      case "preparing":
+      case "ready":
+        if ((await api("POST", `/orders/${id}/${b.dataset.action}`, null, { ok: "Order #" + id + " is now " + (b.dataset.action) + "." })).ok) await loadQueue();
+        break;
+      case "withdraw":
+        if (!confirm("Withdraw this item? Affected orders may be cancelled and refunded.")) return;
+        if ((await api("POST", `/menu/${id}/withdraw`, null, { ok: (d) => "Item withdrawn. " + d.cancelled_orders.length + " order(s) refunded." })).ok) await Promise.all([loadWithdraw(), loadQueue()]);
+        break;
+      case "set-stock": {
+        const stock = $("stock-" + id);
+        if (!stock.reportValidity()) return;
+        await api("PUT", `/menu/${id}/stock`, { stock: Number(stock.value) }, { ok: "Stock saved." });
+        break;
+      }
+      case "save-item": {
+        const name = $("name-" + id);
+        const price = $("price-" + id);
+        if (!requiredName(name) || !price.reportValidity()) return;
+        const r = await api("PUT", `/menu/${id}`, { name: name.value.trim(), price: Number(price.value),
+          tags: $("tags-" + id).value }, { ok: "Item saved." });
+        if (r.ok) $("item-title-" + id).textContent = r.data.name;
+        break;
+      }
+      case "enable-item":
+        if ((await api("PUT", `/menu/${id}`, { available: true }, { ok: "Item is available again." })).ok) {
+          b.parentElement?.querySelector(".tag")?.remove();
+          b.remove();
+          $("stock-" + id).focus();
+        }
+        break;
+    }
+  });
 });
 
 

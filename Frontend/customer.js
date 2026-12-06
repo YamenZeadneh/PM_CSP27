@@ -2,35 +2,59 @@
 // ======================================================================================
 // Screen 1: slots, menu, cart
 // ======================================================================================
+const pickupDay = $("pickupDay");
+const slotBox = $("slotBox");
+const slotStatus = $("slotStatus");
+const sendOrder = $("send");
+let selectedSlot = "";
+let slotRequest = 0;
+let placingOrder = false;
+
 async function loadSlots() {
-  const day = slotInput.value.slice(0, 10);
-  const r = await api("GET", "/slots" + (day ? "?day=" + encodeURIComponent(day) : ""));
-  if (day !== slotInput.value.slice(0, 10)) return;
-  if (!r.ok) return;
+  const request = ++slotRequest;
+  const day = pickupDay.value;
+  const previous = selectedSlot;
+  slotBox.replaceChildren();
+  pickSlot("");
+  slotStatus.textContent = day ? "Loading pickup times…" : "Choose a pickup date.";
+  if (!day) return;
+  const r = await api("GET", "/slots?day=" + encodeURIComponent(day));
+  if (request !== slotRequest) return;
+  if (!r.ok) {
+    slotStatus.textContent = "Pickup times could not load. Use Refresh to try again.";
+    return;
+  }
+  const available = r.data.filter((s) => s.bookable);
+  slotStatus.textContent = available.length ? "" : "No pickup times are available on this date. Choose another date.";
   // Each slot is a button with a fill bar = how full it is (20 orders max, FR-03)
-  $("slotBox").innerHTML = r.data.map((s) => {
+  slotBox.innerHTML = r.data.map((s) => {
     const pct = Math.round((s.taken / s.capacity) * 100);
-    return `<button type="button" class="slot" data-action="pick-slot" data-id="${esc(s.slot_start)}"
+    return `<button type="button" class="slot" data-action="pick-slot" data-id="${esc(s.slot_start)}" data-bookable="${s.bookable}"
         aria-pressed="false" ${s.bookable ? "" : "disabled"}>
         <b>${hhmm(s.slot_start)}</b><small>${s.bookable ? s.remaining + " left" : "closed"}</small>
         <i class="fill"><u style="width:${pct}%"></u></i></button>`;
-  }).join("") || empty("No pickup slots on this day. Choose a working day.");
-  markSlot();
+  }).join("");
+  if (available.some((s) => s.slot_start === previous)) pickSlot(previous);
 }
 // Highlight the slot button that matches the selected time
-function markSlot() {
-  document.querySelectorAll(".slot").forEach((b) => {
-    const on = b.dataset.id.slice(0, 16) === slotInput.value;
+function pickSlot(slot) {
+  selectedSlot = slot;
+  slotBox.querySelectorAll(".slot").forEach((b) => {
+    const on = b.dataset.id === selectedSlot;
     b.classList.toggle("sel", on);
     b.setAttribute("aria-pressed", String(on));
   });
+  $("pickupSummary").textContent = slot ? "Pickup: " + slot.slice(0, 10) + " at " + hhmm(slot) : "Choose a pickup time.";
+  renderCart();
 }
-slotInput.addEventListener("input", markSlot);
-slotInput.addEventListener("change", loadSlots);
+pickupDay.addEventListener("change", loadSlots);
 
 async function loadMenu() {
   const r = await api("GET", "/menu");
-  if (!r.ok) return;
+  if (!r.ok) {
+    if (!$("menuBox").hasChildNodes()) $("menuBox").innerHTML = empty("Could not load the menu. Use Refresh to try again.");
+    return;
+  }
   menuCache = {};
   r.data.forEach((i) => (menuCache[i.id] = i));
   $("menuBox").innerHTML = r.data.map((i) => `
@@ -105,40 +129,70 @@ function renderCart() {
   const short = !!me && total > me.balance;   // the wallet cannot cover this order
   $("short").hidden = !short;
   $("cartLimit").hidden = count <= MAX_ITEMS && !invalid;
-  $("send").disabled = none || short || isBlocked() || count > MAX_ITEMS || invalid;   // CHANGED: a blocked customer cannot press Place order (FR-09)
-  document.querySelectorAll("[data-count]").forEach((s) => {
-    s.textContent = inCart[s.dataset.count] ? "(" + inCart[s.dataset.count] + ")" : "";
+  sendOrder.disabled = placingOrder || !selectedSlot || none || short || isBlocked() || count > MAX_ITEMS || invalid;
+  document.querySelectorAll('[data-action="add-item"]').forEach((button) => {
+    const id = button.dataset.id;
+    const quantity = inCart[id] || 0;
+    button.querySelector("[data-count]").textContent = quantity ? "(" + quantity + ")" : "";
+    button.disabled = placingOrder || count >= MAX_ITEMS || quantity >= menuCache[id].stock;
+  });
+  for (const row of linesDiv.children) {
+    const id = row.querySelector(".item").value;
+    const quantity = inCart[id];
+    row.querySelector(".qty").disabled = placingOrder;
+    row.querySelector(".remove").disabled = placingOrder;
+    row.querySelector(".dec").disabled = placingOrder || quantity <= 1;
+    row.querySelector(".inc").disabled = placingOrder || count >= MAX_ITEMS ||
+      !menuCache[id] || quantity >= menuCache[id].stock;
+  }
+  pickupDay.disabled = placingOrder;
+  $("refreshMenu").disabled = placingOrder;
+  slotBox.querySelectorAll(".slot").forEach((button) => {
+    button.disabled = placingOrder || button.dataset.bookable === "false";
   });
 }
 
-// ---- default slot: next 15-minute boundary at least 30 minutes from now ----
-function defaultSlot() {
-  const d = new Date(Date.now() + 30 * 60 * 1000);
-  d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
-  if (d.getHours() < 8) d.setHours(8, 0, 0, 0);
-  if (d.getHours() >= 15) { d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); }
-  while ([5, 6].includes(d.getDay())) { d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); }
-  // datetime-local wants local time "YYYY-MM-DDTHH:mm" (not UTC), so shift by the offset
-  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 16);
+function defaultPickupDay() {
+  const day = new Date();
+  const lastBooking = new Date(day);
+  lastBooking.setHours(14, 25, 0, 0); // 20 minutes before the 14:45 slot
+  if (day > lastBooking) day.setDate(day.getDate() + 1);
+  while ([5, 6].includes(day.getDay())) day.setDate(day.getDate() + 1);
+  const local = new Date(day.getTime() - day.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
 }
-slotInput.value = defaultSlot();
+pickupDay.value = defaultPickupDay();
 
 // ---- send the request ----
-document.getElementById("send").onclick = async () => {
+sendOrder.onclick = async () => {
+  if (sendOrder.disabled) return;
   // Build the body exactly as OrderIn expects: { slot_start, lines: [{item_id, quantity}] }
   const lines = [...linesDiv.children].map((row) => ({
     item_id: Number(row.querySelector(".item").value),
     quantity: Number(row.querySelector(".qty").value),
   }));
   const body = {
-    slot_start: slotInput.value + ":00", // naive datetime, no timezone (backend uses datetime.now())
+    slot_start: selectedSlot,
     lines: lines,
   };
-  const r = await api("POST", "/orders", body, {
-    ok: (d) => `Order #${d.order_id} placed. Total ${jd(d.total)}. Your pickup code appears in My orders when it is ready.`,
-  });
-  if (r.ok) { linesDiv.innerHTML = ""; renderCart(); refreshMe(); loadMenu(); loadSlots(); } // refresh stock and slot capacity
+  placingOrder = true;
+  sendOrder.textContent = "Placing order…";
+  renderCart();
+  try {
+    const r = await api("POST", "/orders", body, {
+      ok: (d) => `Order #${d.order_id} placed. Total ${jd(d.total)}. Your pickup code appears in My orders when it is ready.`,
+    });
+    if (r.ok) {
+      linesDiv.replaceChildren();
+      await Promise.all([refreshMe(), loadMenu(), loadSlots()]);
+    } else if (r.status >= 400) {
+      await Promise.all([loadMenu(), loadSlots()]);
+    }
+  } finally {
+    placingOrder = false;
+    sendOrder.textContent = "Place order";
+    renderCart();
+  }
 };
 
 // ======================================================================================
@@ -154,10 +208,16 @@ async function loadReadyNotices() {
   box.hidden = !message;
 }
 const STEPS = ["placed", "preparing", "ready", "collected"];
-async function loadMine() {
-  const r = await api("GET", "/orders/mine");
-  if (!r.ok) return;
-  $("mineBox").innerHTML = r.data.map((o) => {
+let ordersRequest = 0;
+async function loadMine(quiet = false) {
+  const request = ++ordersRequest;
+  const r = await api("GET", "/orders/mine", null, {quiet});
+  if (request !== ordersRequest) return;
+  if (!r.ok) {
+    if (!$("mineBox").hasChildNodes()) renderResults("mineBox", empty("Could not load your orders. Use Refresh to try again."));
+    return;
+  }
+  renderResults("mineBox", r.data.map((o) => {
     const idx = STEPS.indexOf(o.state);   // -1 for cancelled / uncollected
     return `<article class="card ord">
       <div class="row"><strong>Order #${o.order_id}</strong>${badge(o.state)}</div>
@@ -171,24 +231,31 @@ async function loadMine() {
             : '<p class="hint">Cancellation closed (15 minutes before the slot).</p>')
         : ""}
     </article>`;
-  }).join("") || empty("You have no orders yet.");
+  }).join("") || empty("You have no orders yet."));
 }
-$("refreshMine").onclick = loadMine;
+$("refreshMine").onclick = () => loadMine();
 
 
 // ======================================================================================
 // wallet screen (balance + last 30 ledger rows from GET /wallet/history)
 // ======================================================================================
+const TX_LABELS = {topup: "Top-up", payment: "Order payment", refund: "Refund"};
+let walletRequest = 0;
 async function loadWallet() {
+  const request = ++walletRequest;
   const r = await api("GET", "/wallet/history");
-  if (!r.ok) return;
-  $("walletBox").innerHTML =
+  if (request !== walletRequest) return;
+  if (!r.ok) {
+    if (!$("walletBox").hasChildNodes()) renderResults("walletBox", empty("Could not load wallet history. Use Refresh to try again."));
+    return;
+  }
+  renderResults("walletBox",
     `<div class="tile"><span>Balance</span><strong>${jd(r.data.balance)}</strong></div>` +
     (r.data.transactions.length
       ? `<ul class="tx">${r.data.transactions.map((t) => `<li>
-          <span>${esc(t.reference === "signup" ? "Opening balance" : t.kind)}<small>${esc(t.time.replace("T", " ").slice(0, 16))}</small></span>
+          <span>${esc(t.reference === "signup" ? "Opening balance" : TX_LABELS[t.kind] ?? t.kind)}<small>${esc(t.time.replace("T", " ").slice(0, 16))}</small></span>
           <strong>${t.amount > 0 ? "+" : ""}${jd(t.amount)}</strong></li>`).join("")}</ul>`
-      : empty("No transactions yet."));
+      : empty("No transactions yet.")));
 }
 $("refreshWallet").onclick = loadWallet;
 
