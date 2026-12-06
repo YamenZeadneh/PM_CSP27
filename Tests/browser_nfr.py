@@ -20,7 +20,8 @@ def cookie(email):
     return TimestampSigner(os.environ["SESSION_SECRET"]).sign(payload).decode()
 
 def scan(page, title, failures):
-    page.add_script_tag(path=AXE)
+    if not page.evaluate('Boolean(window.axe)'):
+        page.add_script_tag(path=AXE)
     result = page.evaluate("""async () => await axe.run(document, {
       runOnly: {type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}
     })""")
@@ -42,7 +43,7 @@ def run():
                 for width in (360, 1280):
                     for role, email in [("customer","student1@uni.edu"),("kitchen","kitchen@uni.edu"),
                                          ("cashier","cashier@uni.edu"),("manager","manager@uni.edu"),("admin","admin@uni.edu")]:
-                        ctx=browser.new_context(viewport={"width":width,"height":800})
+                        ctx=browser.new_context(viewport={"width":width,"height":800}, bypass_csp=True) # audit tool injection only
                         ctx.add_cookies([{"name":"cq_session","value":cookie(email),"url":BASE}])
                         page=ctx.new_page()
                         page.on("pageerror",lambda err: failures.append(f"{name}/{width}/{role}: {err}"))
