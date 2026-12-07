@@ -61,9 +61,13 @@ def business_transaction(db: Session, slot=None):
                 if slot is None:
                     db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": 270027})
                 else:
-                    db.execute(text("SELECT pg_advisory_xact_lock_shared(:k)"), {"k": 270027})
                     key = slot.toordinal() * 96 + slot.hour * 4 + slot.minute // 15
-                    db.execute(text("SELECT pg_advisory_xact_lock(:ns, :slot)"),
+                    # Acquire the global gate first, then the slot lock in the same
+                    # round trip. The next statement sees the committed slot state.
+                    db.execute(text("""
+                        WITH gate AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(:ns))
+                        SELECT pg_advisory_xact_lock(:ns, :slot) FROM gate
+                    """),
                                {"ns": 270027, "slot": key})
             yield
 
