@@ -65,8 +65,15 @@ def test_logout_clears_session(engine, client, monkeypatch):
     mock_identity(monkeypatch, sub="student", email="student@uni.edu", email_verified=True)
     assert client.get("/auth/callback", follow_redirects=False).status_code == 303
     assert client.get("/me").status_code == 200
+    original_cookie = client.cookies.get("cq_session")
+    second_device = TestClient(main.app)
+    assert second_device.get("/auth/callback", follow_redirects=False).status_code == 303
     assert client.post("/auth/logout", headers={"X-CafeQuick-Request": "1"}).status_code == 200
     assert client.get("/me").status_code == 401
+    assert client.get("/me", cookies={"cq_session": original_cookie}).status_code == 401
+    assert second_device.get("/me").status_code == 200
+    assert client.get("/auth/callback", follow_redirects=False).status_code == 303
+    assert client.get("/me").status_code == 200
 
 
 def test_https_session_cookie_stays_secure_with_loopback_opt_in(engine, monkeypatch):

@@ -1,68 +1,94 @@
-"""Browser/reflow and axe-core checks on actual app pages with synthetic sessions.
+"""Audit the five CafeQuick demo roles on a disposable local deployment.
 
-Chromium and WebKit are engine proxies, not evidence of branded Chrome/Safari.
-Use official browser channels or real devices for the final acceptance matrix.
+Set CAFEQUICK_DEMO_MENU=1 on the server. Install Playwright's Firefox and
+WebKit, branded Chrome and Edge, and npm's axe-core before running.
 """
-import base64
-import json
 import os
-import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from itsdangerous import TimestampSigner
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
-BASE = "http://127.0.0.1:8000"
-AXE = str(Path("node_modules/axe-core/axe.min.js").resolve())
+BASE = os.getenv("PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+AXE = Path(os.getenv("AXE_SCRIPT", "node_modules/axe-core/axe.min.js")).resolve()
+ROLES = {
+    "customer": ("student1", "#menuBox .dish"),
+    "kitchen": ("kitchen", "#withdrawBox button"),
+    "cashier": ("cashier", "#tab-cashier form"),
+    "manager": ("manager", "#stockBox .card"),
+    "admin": ("admin", "#auditBox table, #auditBox p"),
+}
 
-def cookie(email):
-    payload = base64.b64encode(json.dumps({"email":email,"expires":int(time.time())+1800}).encode())
-    return TimestampSigner(os.environ["SESSION_SECRET"]).sign(payload).decode()
 
-def scan(page, title, failures):
-    if not page.evaluate('Boolean(window.axe)'):
-        page.add_script_tag(path=AXE)
-    result = page.evaluate("""async () => await axe.run(document, {
-      runOnly: {type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}
-    })""")
-    for v in result["violations"]:
-        failures.append(f"{title}: {v['id']} {v['impact']} {len(v['nodes'])} nodes")
+def scan(page, label, failures):
+    if not page.evaluate("Boolean(window.axe)"):
+        page.add_script_tag(path=str(AXE))
+    findings = page.evaluate("""async () => (await axe.run(document, {
+        runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa']}
+    })).violations.map(v => ({id: v.id, nodes: v.nodes.map(n => n.target)}))""")
+    for finding in findings:
+        failures.append(f"{label}: {finding}")
     if page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"):
-        failures.append(f"{title}: horizontal document overflow")
-    print(title, "axe violations:", len(result["violations"]))
+        failures.append(f"{label}: horizontal overflow")
+    print(label, "axe violations:", len(findings), flush=True)
+
+
+def check_role(browser, name, role, width, failures):
+    account, ready_selector = ROLES[role]
+    # axe injects its instrumentation into this disposable browser context.
+    with browser.new_context(viewport={"width": width, "height": 850}, bypass_csp=True) as context:
+        page = context.new_page()
+        label = f"{name}/{width}/{role}"
+        page.on("pageerror", lambda error: failures.append(f"{label}: {error}"))
+        page.goto(BASE + ("/index.html" if role == "customer" else "/staff.html"))
+        login = page.locator("#demoLogin")
+        expect(login).to_be_visible()
+        if role == "customer":
+            page.keyboard.press("Tab")
+            expect(page.locator("#skip")).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(page.locator("#auth")).to_be_focused()
+            scan(page, f"{label}/sign-in", failures)
+        login.get_by_label("Email").fill(f"{account}@uni.edu")
+        login.get_by_label("Password").fill("CafeQuick-Demo-Only-2026!")
+        login.get_by_label("Password").press("Enter")
+        expect(page.locator(ready_selector).first).to_be_visible()
+        if role == "customer":
+            button = page.locator('[data-action="add-item"]').first
+            button.press("Enter")
+            expect(page.locator("#lines .qty")).to_have_value("1")
+        scan(page, label, failures)
+        if role == "customer":
+            tab = page.get_by_role("tab", selected=True)
+            for tab_id, content in (("mine", "#mineBox > *"), ("wallet", "#walletBox > *")):
+                tab.press("ArrowRight")
+                expect(page.locator("#t-" + tab_id)).to_be_focused()
+                expect(page.locator(content).first).to_be_visible()
+                scan(page, f"{label}/{tab_id}", failures)
+            tab.press("Home")
+            expect(page.locator("#t-order")).to_be_focused()
+            page.goto(BASE + "/privacy.html")
+            scan(page, f"{label}/privacy", failures)
+
 
 def run():
+    if urlsplit(BASE).hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise ValueError("Run this demo-account audit against a local test server.")
     failures = []
     with sync_playwright() as p:
-        for name, engine, channel in [("Chrome",p.chromium,"chrome"),("Edge",p.chromium,"msedge"),
-                                      ("Firefox",p.firefox,None),("WebKit (not Safari)",p.webkit,None)]:
-            kwargs = {"headless":True}
-            if channel: kwargs["channel"] = channel
-            with engine.launch(**kwargs) as browser:
-                print(name, browser.version)
-                for width in (360, 1280):
-                    for role, email in [("customer","student1@uni.edu"),("kitchen","kitchen@uni.edu"),
-                                         ("cashier","cashier@uni.edu"),("manager","manager@uni.edu"),("admin","admin@uni.edu")]:
-                        ctx=browser.new_context(viewport={"width":width,"height":800}, bypass_csp=True) # audit tool injection only
-                        ctx.add_cookies([{"name":"cq_session","value":cookie(email),"url":BASE}])
-                        page=ctx.new_page()
-                        page.on("pageerror",lambda err: failures.append(f"{name}/{width}/{role}: {err}"))
-                        page.goto(BASE + ("/index.html" if role=="customer" else "/staff.html"))
-                        page.locator("#app").wait_for(state="visible")
-                        if role=="customer": page.locator("#menuBox .dish").first.wait_for()
-                        elif role=="manager": page.locator("#stockBox .card").first.wait_for()
-                        elif role=="kitchen": page.locator("#withdrawBox").wait_for()
-                        scan(page,f"{name}/{width}/{role}",failures)
-                        if role=="customer":
-                            for tab in ("mine","wallet"):
-                                page.locator("#t-"+tab).click()
-                                page.locator("#tab-"+tab).wait_for(state="visible")
-                                scan(page,f"{name}/{width}/{tab}",failures)
-                        ctx.close()
+        for name, engine, channel in (
+            ("Chrome", p.chromium, "chrome"), ("Edge", p.chromium, "msedge"),
+            ("Firefox", p.firefox, None), ("WebKit", p.webkit, None),
+        ):
+            with engine.launch(channel=channel, headless=True) as browser:
+                print(name, browser.version, flush=True)
+                for width in (320, 360, 1280):
+                    for role in ROLES:
+                        check_role(browser, name, role, width, failures)
     if failures:
-        print("\n".join(failures))
-        raise SystemExit(1)
-    print("Automated browser and WCAG-tagged axe checks passed. Manual WCAG and actual Safari still required.")
+        raise SystemExit("\n".join(failures))
+    print("Browser, keyboard, reflow and axe checks passed.")
+
 
 if __name__ == "__main__":
     run()

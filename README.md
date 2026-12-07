@@ -19,22 +19,12 @@ Render serves the app from GitHub `main`. To publish a code update, push it to
 
 ## Code Status
 
-The remaining pilot acceptance checks are listed below.
+**Open work as of 7 December 2026** · All times are in Amman.
 
-| NFR | Open check |
+| NFR | Remaining action |
 |---|---|
-| 01 | Meet the p95 target below 1 second at 500 concurrent users. The recorded CI run measured 2.122 s for menu requests and 5.079 s for order requests. |
-| 02 | Measure 99.5% pilot availability. |
-| 03 | Verify pilot identity-provider configuration and session revocation. |
-| 04 | Complete the authenticated OWASP assessment. |
-| 05 | Obtain university approval for privacy, retention, and backup policies. |
-| 06 | Complete the manual WCAG 2.1 AA review. |
-| 07 | Verify Safari and complete the cross-browser acceptance checks. |
-| 09 | Verify hourly backups in the pilot and off-host backup protection. |
-
-**TA decisions to confirm** include the five-unit order cap, Sunday–Thursday service days, in-app pickup notifications, refunds for expired placed or preparing orders, and pickup-code retry limits.
-
-[Acceptance evidence](Tests/ACCEPTANCE_EVIDENCE.md) · [NFR acceptance guide](Operations/NFR_ACCEPTANCE.md) · [CI load benchmark](https://github.com/YamenZeadneh/PM_CSP27/actions/runs/47657487316)
+| 01 · Peak load | Verify the 8 December 11:30–12:30 result for the isolated Desktop HTTPS deployment and its 500 synthetic users. |
+| 02 · Availability | Check the replacement Render report on 8 January 2027 against the 99.5% target. The new measurement runs from 8 December through 7 January on service days, 07:00–16:00. |
 
 ---
 

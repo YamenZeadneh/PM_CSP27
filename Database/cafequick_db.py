@@ -53,6 +53,11 @@ class User(SQLModel, table=True):
     wallet: Optional["Wallet"] = Relationship(back_populates="user")
     orders: List["Order"] = Relationship(back_populates="customer")
 
+class RevokedSession(SQLModel, table=True):
+    key: str = Field(primary_key=True)
+    expires: int = Field(index=True)
+
+
 class LocalCredential(SQLModel, table=True):
     user_id: int = Field(foreign_key="user.id", primary_key=True)
     salt: str

@@ -3,7 +3,8 @@
 set -eu
 umask 077
 dump=${1:?Supply the dump path from /backups}
-case "$dump" in /backups/cafequick-*.dump) ;; *) exit 2 ;; esac
+backup_dir=${BACKUP_DIR:-/backups}
+case "$dump" in "$backup_dir"/cafequick-*.dump) ;; *) exit 2 ;; esac
 target="cafequick_restore_$(date +%s)_$$"
 createdb "$target"
 trap 'dropdb --if-exists "$target"' EXIT HUP INT TERM

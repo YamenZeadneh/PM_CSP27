@@ -88,6 +88,27 @@ async def run(items):
         order = await burst(client,"orders",items)
         return menu and order
 
+def check_writes(engine):
+    """Check the committed effects of all 500 successful orders outside the timer."""
+    with engine.connect() as conn:
+        result = conn.execute(text("""
+            SELECT (SELECT count(*) FROM "order" WHERE state = 'placed') AS orders,
+                   (SELECT count(*) FROM orderline l JOIN "order" o ON o.id = l.order_id
+                    WHERE o.state = 'placed') AS lines,
+                   (SELECT count(*) FROM wallettransaction WHERE kind = 'payment') AS payments,
+                   (SELECT sum(stock) FROM menuitem) AS remaining_stock,
+                   (SELECT count(*) FROM auditentry WHERE action = 'ORDER_PLACED') AS audit_rows,
+                   (SELECT count(*) FROM (
+                       SELECT w.id FROM wallet w LEFT JOIN wallettransaction t ON t.wallet_id = w.id
+                       GROUP BY w.id, w.balance HAVING w.balance <> coalesce(sum(t.amount), 0)
+                   ) mismatches) AS inconsistent_wallets
+        """)).one()
+    expected = (500, 500, 2000, 39500, 500, 0)
+    if tuple(result) != expected:
+        raise AssertionError(f"Committed order effects differ from fixture: {result._mapping}")
+    print("Post-burst orders, lines, payments, stock, audits and wallet reconciliation: PASS")
+
+
 if __name__ == "__main__":
     url = os.environ["CAFEQUICK_TEST_POSTGRES_URL"]
     schema = "cafequick_bench_" + uuid4().hex
@@ -97,6 +118,7 @@ if __name__ == "__main__":
         SQLModel.metadata.create_all(engine)
         main.engine=engine; main.datetime=Clock
         passed = asyncio.run(run(seed(engine)))
+        check_writes(engine)
         print("LOCAL PERFORMANCE TARGET:", "PASS" if passed else "FAIL")
         raise SystemExit(0 if passed else 1)
     finally:

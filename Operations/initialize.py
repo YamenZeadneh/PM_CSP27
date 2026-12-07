@@ -27,7 +27,8 @@ def initialize():
           IF NEW.wallet_id IS DISTINCT FROM OLD.wallet_id OR
              NEW.amount IS DISTINCT FROM OLD.amount OR
              NEW.kind IS DISTINCT FROM OLD.kind OR
-             NEW.time IS DISTINCT FROM OLD.time THEN
+             NEW.time IS DISTINCT FROM OLD.time OR
+             NEW.reference IS DISTINCT FROM OLD.reference THEN
             RAISE EXCEPTION 'Finance ledger fields are immutable';
           END IF;
           RETURN NEW;

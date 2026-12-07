@@ -27,9 +27,21 @@ const jd = (fils) => (fils / 1000).toFixed(3) + " JD";
 let menuCache = {};   // item id -> item, so the cart can show names and compute the total
 let activeTab = "";   // which tab is open (used by the auto-refresh timer)
 let toastTimer;
+let announcementFrame = 0;
 
 // toast = short message in the corner; errors are explained in plain words
 function toast(msg, ok) {
+  // Keep live regions mounted before inserting text so assistive technology can
+  // announce the first update, repeated errors, and successful actions.
+  const action = $("actionAnnouncement");
+  const error = $("errorAnnouncement");
+  cancelAnimationFrame(announcementFrame);
+  action.textContent = error.textContent = "";
+  announcementFrame = requestAnimationFrame(() => {
+    announcementFrame = requestAnimationFrame(() => {
+      (ok ? action : error).textContent = msg;
+    });
+  });
   statusDiv.textContent = msg;
   statusDiv.className = "show " + (ok ? "ok" : "err");
   clearTimeout(toastTimer);
@@ -46,7 +58,7 @@ async function api(method, path, body, opts = {}) {
       credentials: "same-origin",
       body: body ? JSON.stringify(body) : undefined,
     });
-    const data = await res.json().catch(() => ({})); // error responses are JSON too
+    const data = await res.json();
     // Never copy wallet data, e-mail or pickup codes into a diagnostic panel.
     output.textContent = method + " " + path.split("?")[0] + " -> HTTP " + res.status;
     if (!res.ok) {
@@ -152,6 +164,7 @@ async function restoreSession() {
   }
   me = r.data;
   $("auth").hidden = true; $("app").hidden = false; $("who").hidden = false;
+  $("autoUpdates").hidden = !["customer", "manager", "kitchen"].includes(me.role);
   renderHeader();
   buildTabs();
   if (isCustomer) loadReadyNotices();
@@ -251,8 +264,8 @@ $("skip").onclick = (event) => {
 };
 
 // Refresh the active order, kitchen, or manager view every 15 seconds.
-setInterval(() => {
-  if (document.hidden || !me) return;
+function refreshLiveView() {
+  if (document.hidden || updatesPaused || !me) return;
   if (me.role === "customer") {
     loadReadyNotices();
     refreshMe(true);
@@ -260,7 +273,14 @@ setInterval(() => {
   }
   if (activeTab === "kitchen") loadQueue(true);
   if (activeTab === "report") loadReport(true);
-}, 15000);
+}
+let updatesPaused = false;
+$("autoUpdates").onclick = () => {
+  updatesPaused = !updatesPaused;
+  $("autoUpdates").textContent = updatesPaused ? "Resume live updates" : "Pause live updates";
+  if (!updatesPaused) refreshLiveView();
+};
+setInterval(refreshLiveView, 15000);
 
 // ======================================================================================
 // ONE click listener for every button created by the render functions (event delegation)

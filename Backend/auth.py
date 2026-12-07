@@ -11,13 +11,15 @@ from authlib.integrations.starlette_client import OAuth
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, SecretStr
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
 from cafequick_db import (
-    DEMO_MODE, AuditEntry, LocalCredential, Role, TxKind, User, Wallet, WalletTransaction,
+    DEMO_MODE, AuditEntry, LocalCredential, RevokedSession, Role, TxKind, User, Wallet, WalletTransaction,
 )
 
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "")
@@ -59,7 +61,7 @@ def session_email(request: Request) -> str:
         not isinstance(email, str)
         or not isinstance(expires, (int, float))
         or expires <= time.time()
-        or (DEMO_MODE and request.session.get("demo") is not True)
+        or request.session.get("demo", False) is not DEMO_MODE
     ):
         request.session.clear()
         raise HTTPException(401, "Sign in to CafeQuick")
@@ -67,6 +69,20 @@ def session_email(request: Request) -> str:
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("X-CafeQuick-Request") != "1":
         raise HTTPException(403, "Missing CSRF protection header")
     return email
+
+
+def revocation_key(request: Request) -> str:
+    # Sessions issued before the per-login identifier expire after 30 minutes.
+    sid = request.session.get("sid")
+    if sid is None:
+        sid = f"legacy:{request.session['email']}:{request.session['expires']}"
+    return hashlib.sha256(sid.encode()).hexdigest()
+
+
+def authenticated_user_query(request: Request):
+    email = session_email(request)
+    revoked = select(RevokedSession.key).where(RevokedSession.key == revocation_key(request)).exists()
+    return select(User).where(User.email == email, ~revoked)
 
 
 def provision_identity(db: Session, claims) -> User:
@@ -118,7 +134,8 @@ def password_hash(password: str, salt: str) -> str:
 
 def start_session(request: Request, email: str):
     request.session.clear()
-    request.session.update(email=email, expires=int(time.time()) + SESSION_SECONDS, demo=DEMO_MODE)
+    request.session.update(email=email, expires=int(time.time()) + SESSION_SECONDS,
+                           demo=DEMO_MODE, sid=secrets.token_urlsafe(32))
 
 
 def create_account_wallet(db: Session, user: User):
@@ -224,6 +241,11 @@ def install_auth(app, get_db, get_engine=None):
             LOCAL_HTTP and parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1")
         ):
             raise RuntimeError("HTTPS required except explicit loopback development")
+    if get_engine is not None:
+        @app.on_event("startup")
+        def create_revocation_table():
+            RevokedSession.__table__.create(get_engine(), checkfirst=True)
+
     app.add_middleware(
         SessionMiddleware, secret_key=SESSION_SECRET, session_cookie="cq_session",
         max_age=SESSION_SECONDS, same_site="lax",
@@ -291,7 +313,13 @@ def install_auth(app, get_db, get_engine=None):
         return RedirectResponse(destination, status_code=303, headers={"Cache-Control": "no-store"})
 
     @app.post("/auth/logout")
-    def logout(request: Request):
+    def logout(request: Request, db: Session = Depends(get_db)):
         session_email(request)
+        # Identical concurrent logouts may safely commit the same revocation.
+        with db.begin():
+            db.execute(delete(RevokedSession).where(RevokedSession.expires <= int(time.time())))
+            insert = postgres_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+            statement = insert(RevokedSession).values(key=revocation_key(request), expires=request.session["expires"])
+            db.execute(statement.on_conflict_do_nothing(index_elements=["key"]))
         request.session.clear()
         return {"status": "signed_out"}

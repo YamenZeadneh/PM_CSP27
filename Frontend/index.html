@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>CafeQuick</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <!-- data-page tells common.js which kind of account this page accepts -->
 <body data-page="customer">
-  <a id="skip" class="skip" href="#content">Skip to content</a>
+  <a id="skip" class="skip" href="#content" tabindex="0">Skip to content</a>
 
   <header class="top">
     <h1>CafeQuick</h1>
@@ -16,6 +16,7 @@
     <span id="who" class="who" hidden>
       <span id="roleInfo" class="chip"></span>
       <span id="balance" class="chip"></span>
+      <button id="autoUpdates" type="button" class="ghost light" hidden>Pause live updates</button>
       <button id="signOut" type="button" class="ghost light">Sign out</button>
     </span>
 
@@ -61,7 +62,7 @@
   <div id="app" hidden>
     <!-- NEW: strike count and block notice (FR-09), filled by renderHeader() in common.js -->
     <p id="blockNote" class="warn" style="margin:10px 16px" hidden></p>
-    <p id="readyNotice" class="card" role="status" aria-live="polite" style="margin:10px 16px" hidden></p>
+    <p id="readyNotice" class="card" style="margin:10px 16px" hidden></p>
     <nav id="tabs" role="tablist" aria-label="Screens"></nav>
     <main id="content" tabindex="-1">
     <!-- ===== Screen 1: pickup time, menu, order (customer, FR-02, FR-03, FR-04, FR-14) ===== -->
@@ -113,7 +114,10 @@
   </div>
 
   <p class="hint" style="padding:12px 16px"><a href="/privacy.html">Privacy notice</a></p>
-  <div id="status" role="status" aria-live="polite"></div>
+  <div id="status" aria-hidden="true"></div>
+  <div id="readyAnnouncement" class="visually-hidden" role="status" aria-atomic="true"></div>
+  <div id="actionAnnouncement" class="visually-hidden" role="status" aria-atomic="true"></div>
+  <div id="errorAnnouncement" class="visually-hidden" role="alert" aria-atomic="true"></div>
   <details class="raw">
     <summary>Request status</summary>
     <pre id="output">Nothing sent yet.</pre>

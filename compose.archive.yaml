@@ -1,0 +1,22 @@
+# Overlay for an approved off-host filesystem already mounted on the Docker host.
+services:
+  backup:
+    build:
+      context: ./Operations
+      dockerfile: Dockerfile.backup
+    image: cafequick-backup:local
+    environment:
+      BACKUP_ARCHIVE_DIR: /archive
+      BACKUP_RECIPIENT_CERT: /run/backup-recipient.pem
+    volumes:
+      - type: bind
+        source: ${BACKUP_ARCHIVE_MOUNT:?Set the approved mounted archive directory}
+        target: /archive
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BACKUP_PUBLIC_CERT:?Set the path to the public recovery certificate}
+        target: /run/backup-recipient.pem
+        read_only: true
+        bind:
+          create_host_path: false

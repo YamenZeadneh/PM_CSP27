@@ -133,6 +133,7 @@ jobs:
       CAFEQUICK_LOCAL_HTTP: '1'
       PUBLIC_BASE_URL: http://127.0.0.1:8000
       OIDC_ISSUER: http://localhost:8080/realms/cafequick
+      CAFEQUICK_DEMO_MENU: '1'
       DATABASE_URL: sqlite:////tmp/cafequick-browser-ci.db
       TZ: Asia/Amman
     steps:

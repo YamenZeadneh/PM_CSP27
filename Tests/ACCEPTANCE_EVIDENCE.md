@@ -1,5 +1,9 @@
 # CafeQuick acceptance evidence
 
+Current Desktop acceptance results, including the 7 December performance, identity, browser and recovery runs, are in the [NFR acceptance guide](../Operations/NFR_ACCEPTANCE.md#desktop-verification-on-7-december-2026).
+
+## Historical run on 5 December 2026
+
 Run on 2026-12-05 for `feature/fr-01-oidc`, based on `ec5b436` (verified as PR #2's head before the run). The course brief sets at least 70% backend statement coverage and requires 95% of menu and ordering requests to complete in under one second with 500 concurrent users.
 
 ## Automated regression and data integrity

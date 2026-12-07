@@ -29,3 +29,15 @@ def test_privacy_notice_and_no_public_schema(client):
     assert client.get("/privacy.html").status_code == 200
     assert client.get("/openapi.json").status_code == 404
     assert client.get("/docs").status_code == 404
+
+def test_validation_errors_do_not_return_auth_input(client):
+    private_value = "synthetic-private-login-value"
+    response = client.post("/auth/demo/login", json={
+        "email": "student1@uni.edu",
+        "password": {"unexpected": private_value},
+    })
+    assert response.status_code == 422
+    assert private_value not in response.text
+    error, = response.json()["detail"]
+    assert error["loc"] == ["body", "password"]
+    assert set(error) == {"loc", "msg", "type"}

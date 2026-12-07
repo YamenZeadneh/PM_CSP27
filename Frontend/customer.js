@@ -59,11 +59,11 @@ async function loadMenu() {
   r.data.forEach((i) => (menuCache[i.id] = i));
   $("menuBox").innerHTML = r.data.map((i) => `
     <article class="card dish">
-      <h3>${esc(i.name)}</h3>
+      <h3 id="dish-${i.id}">${esc(i.name)}</h3>
       <p class="price">${jd(i.price)}</p>
       <p class="tags">${i.tags.split(",").filter(Boolean).map((t) => `<span class="tag">${esc(t.trim())}</span>`).join("")}</p>
       <p class="stock${i.stock <= 5 ? " low" : ""}">${i.stock <= 5 ? "Only " + i.stock + " left" : i.stock + " left"}</p>
-      <button type="button" class="wide" data-action="add-item" data-id="${i.id}">Add to order <span data-count="${i.id}"></span></button>
+      <button type="button" class="wide" data-action="add-item" data-id="${i.id}" id="add-${i.id}" aria-labelledby="add-${i.id} dish-${i.id}">Add to order <span data-count="${i.id}"></span></button>
     </article>`).join("") || empty("No items are available right now.");
   renderCart();
 }
@@ -90,7 +90,7 @@ function addLine(itemId = "", qty = 1) {
     <span class="nm">${esc(name)}</span>
     <span class="step">
       <button type="button" class="dec ghost" aria-label="Fewer ${esc(name)}">&minus;</button>
-      <input class="qty" type="number" min="1" max="5" value="${qty}" aria-label="Quantity of ${esc(name)}">
+      <input class="qty" type="number" inputmode="numeric" min="1" max="5" value="${qty}" aria-label="Quantity of ${esc(name)}">
       <button type="button" class="inc ghost" aria-label="More ${esc(name)}">+</button>
     </span>
     <button type="button" class="remove" aria-label="Remove ${esc(name)}">&times;</button>`;
@@ -101,7 +101,13 @@ function addLine(itemId = "", qty = 1) {
     q.value = Math.min(MAX_ITEMS, Number(q.value) + 1); renderCart();
   };
   q.oninput = renderCart;
-  row.querySelector(".remove").onclick = () => { row.remove(); renderCart(); };
+  row.querySelector(".remove").onclick = () => {
+    const nextRow = row.nextElementSibling || row.previousElementSibling;
+    row.remove();
+    renderCart();
+    const target = nextRow?.querySelector(".qty") || $("add-" + itemId) || $("refreshMenu");
+    target.focus();
+  };
   linesDiv.appendChild(row);
   renderCart();
 }
@@ -204,7 +210,10 @@ async function loadReadyNotices() {
   if (!r.ok) return;
   const box = $("readyNotice");
   const message = r.data.map(o => "Order #" + o.order_id + " is ready. Pickup code: " + o.pickup_code + ".").join(" ");
-  if (box.textContent !== message) box.textContent = message;
+  if (box.textContent !== message) {
+    box.textContent = message;
+    $("readyAnnouncement").textContent = message;
+  }
   box.hidden = !message;
 }
 const STEPS = ["placed", "preparing", "ready", "collected"];

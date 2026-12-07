@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, date          # date is used by GET /s
 from pathlib import Path
 from typing import Optional                              # optional query/body fields
 from fastapi import FastAPI, Depends, HTTPException, Request, Query, Response   # Query is used by GET /audit
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, NaiveDatetime, model_validator
 from sqlalchemy import select, func, text      # CHANGED: text added (PostgreSQL advisory lock in place_order)
 from sqlalchemy.orm import Session
@@ -19,10 +20,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Database"))
 
 from cafequick_db import (engine, User, MenuItem, Wallet, WalletTransaction, Order, OrderLine,
                           OrderState, TxKind, AuditEntry, Role, Strike)
-from Backend.auth import install_auth, session_email
+from Backend.auth import authenticated_user_query, install_auth, revocation_key, session_email
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
+from starlette.responses import JSONResponse
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request: Request, exc: RequestValidationError):
+    # Keep field-level errors without serializing submitted values or exception context.
+    errors = [
+        {"loc": error["loc"], "msg": error["msg"], "type": error["type"]}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 # SQLite ignores SELECT ... FOR UPDATE. Serialize related writes in one process.
 _sqlite_order_lock = threading.RLock()
@@ -86,8 +98,7 @@ def get_db():
 
 
 def current_user(request: Request, db: Session = Depends(get_db)):
-    email = session_email(request)
-    user = db.scalar(select(User).where(User.email == email))
+    user = db.scalar(authenticated_user_query(request))
     if not user:
         raise HTTPException(401, "Unknown user")
     # Close the read transaction before endpoints begin their write transaction.
@@ -115,23 +126,60 @@ def _audit(db: Session, actor_id: Optional[int], action: str, target: str):
     db.add(AuditEntry(actor_id=actor_id, action=action, target=target))
 
 
+# PostgreSQL applies the same business rules in a set-based transaction to avoid
+# a network round trip per stock, ledger, order line and audit write at lunch.
+_PG_ORDER = text(Path(__file__).with_name("place_order.sql").read_text(encoding="utf-8"))
+_PG_ORDER_ERRORS = {
+    "unknown": (401, "Unknown user"), "role": (403, "Your role is not allowed to do this"),
+    "day": (422, "Cafeteria is closed on this day"), "time": (422, "Invalid pickup slot or lead time"),
+    "blocked": (403, "Ordering is blocked"), "full": (409, "Slot is full"),
+    "duplicate": (409, "You already have an order in this slot"),
+    "stock": (409, "Item unavailable"), "funds": (402, "Insufficient balance"),
+}
+
+
+def postgres_order(body, request):
+    email = session_email(request)
+    slot = body.slot_start
+    with Session(engine) as db, business_transaction(db, slot=slot):
+        now = datetime.now()
+        row = db.execute(_PG_ORDER, {
+            "email": email, "session_key": revocation_key(request), "slot": slot,
+            "earliest": now + timedelta(minutes=20), "now": now,
+            "working_day": slot.weekday() in WORKING_DAYS,
+            "valid_time": 8 <= slot.hour < 15 and slot.minute % 15 == 0 and not (slot.second or slot.microsecond),
+            "capacity": SLOT_CAPACITY, "items": [line.item_id for line in body.lines],
+            "quantities": [line.quantity for line in body.lines], "code": f"{secrets.randbelow(10000):04d}",
+        }).one()
+        if row.error:
+            raise HTTPException(*_PG_ORDER_ERRORS[row.error])
+    return {"status": "placed", "order_id": row.id, "total": row.total}
+
+
 @app.post("/orders", status_code=201)
 # only customers can place orders (FR-01)
-def place_order(body: OrderIn, user=Depends(require_role(Role.customer)), db: Session = Depends(get_db)):
+def place_order(body: OrderIn, request: Request):
+    # Authenticate inside the same transaction that checks the current block and role.
+    # The shared write gate, slot lock and sorted row locks protect the entire order.
     s = body.slot_start
-    if s.weekday() not in WORKING_DAYS:
-        raise HTTPException(422, "Cafeteria is closed on this day")
-    if s.minute % 15 != 0 or s.second != 0 or s.microsecond != 0 or not (8 <= s.hour < 15):
-        raise HTTPException(422, "Invalid pickup slot")
-
-    with business_transaction(db, slot=s):
+    if engine.dialect.name == 'postgresql':
+        return postgres_order(body, request)
+    query = authenticated_user_query(request)
+    with Session(engine, expire_on_commit=False) as db, business_transaction(db, slot=s):
+        user = db.scalar(query.with_for_update())
+        if user is None:
+            raise HTTPException(401, "Unknown user")
+        if user.role != Role.customer:
+            raise HTTPException(403, "Your role is not allowed to do this")
+        if s.weekday() not in WORKING_DAYS:
+            raise HTTPException(422, "Cafeteria is closed on this day")
+        if s.minute % 15 != 0 or s.second != 0 or s.microsecond != 0 or not (8 <= s.hour < 15):
+            raise HTTPException(422, "Invalid pickup slot")
         now = datetime.now()
         if s < now + timedelta(minutes=20):
             raise HTTPException(422, "Slot starts in less than 20 minutes")
-        customer = db.scalar(select(User).where(User.id == user.id)
-                             .execution_options(populate_existing=True).with_for_update())
-        if customer.blocked_until and customer.blocked_until > now:
-            raise HTTPException(403, "Ordering is blocked until " + customer.blocked_until.isoformat())
+        if user.blocked_until and user.blocked_until > now:
+            raise HTTPException(403, "Ordering is blocked until " + user.blocked_until.isoformat())
         # All slot, stock, wallet and ledger changes commit together.
         slot_count, already = db.execute(select(
             func.count(Order.id),
@@ -164,9 +212,6 @@ def place_order(body: OrderIn, user=Depends(require_role(Role.customer)), db: Se
         if wallet.balance < total:
             raise HTTPException(402, "Insufficient balance")
         wallet.balance -= total
-        # the reference is filled after the order id exists (step 4)
-        tx = WalletTransaction(wallet_id=wallet.id, amount=-total, kind=TxKind.payment)
-        db.add(tx)
     
         # 4. Create Order + OrderLines with a 4-digit pickup code
         order = Order(
@@ -182,7 +227,8 @@ def place_order(body: OrderIn, user=Depends(require_role(Role.customer)), db: Se
         for item, qty in order_lines:
             db.add(OrderLine(order_id=order.id, item_id=item.id,
                              quantity=qty, price=item.price))  # price snapshot at order time
-        tx.reference = f"order:{order.id}"                    # link ledger row to the order
+        db.add(WalletTransaction(wallet_id=wallet.id, amount=-total, kind=TxKind.payment,
+                                 reference=f"order:{order.id}"))                    # link ledger row to the order
         db.add(AuditEntry(actor_id=user.id, action="ORDER_PLACED", target=f"order:{order.id}"))  # FR-16
     
         # return something useful (the code is shown to the customer when the order is ready)
@@ -214,14 +260,37 @@ def _menu_dict(i: MenuItem):
             "tags": i.tags, "available": i.available}
 
 
+# Let PostgreSQL serialize its ordered rows once, avoiding per-row mapping on the API worker.
+_PG_MENU = text("""
+    SELECT (SELECT coalesce(json_agg(visible ORDER BY id), '[]')::text
+            FROM (SELECT id, name, price, stock, tags, available FROM menuitem
+                  WHERE u.role IN ('manager', 'admin', 'kitchen') OR (available AND stock > 0)) visible)
+    FROM "user" u WHERE u.email = :email
+      AND NOT EXISTS (SELECT 1 FROM revokedsession WHERE key = :session_key)
+""")
+
+
 @app.get("/menu")
-def get_menu(user=Depends(current_user), db: Session = Depends(get_db)):
-    # Customers only see items that can actually be ordered (FR-02).
-    # Staff roles that manage the menu see everything, so the manager can fix stock of hidden items.
-    q = select(MenuItem)
-    if user.role not in (Role.manager, Role.admin, Role.kitchen):
-        q = q.where(MenuItem.available == True, MenuItem.stock > 0)   # noqa: E712 (SQL needs == True)
-    return [_menu_dict(i) for i in db.scalars(q.order_by(MenuItem.id)).all()]
+def get_menu(request: Request):
+    if engine.dialect.name == "postgresql":
+        params = {"email": session_email(request), "session_key": revocation_key(request)}
+        with engine.connect() as conn:
+            payload = conn.scalar(_PG_MENU, params)
+        if payload is None:
+            raise HTTPException(401, "Unknown user")
+        return Response(content=payload, media_type="application/json")
+    # A left join distinguishes an authenticated empty menu from an unknown account.
+    account = authenticated_user_query(request).with_only_columns(User.role).subquery()
+    can_see_item = account.c.role.in_((Role.manager, Role.admin, Role.kitchen)) | (
+        MenuItem.available.is_(True) & (MenuItem.stock > 0)
+    )
+    fields = (MenuItem.id, MenuItem.name, MenuItem.price, MenuItem.stock, MenuItem.tags, MenuItem.available)
+    query = select(*fields).select_from(account).outerjoin(MenuItem, can_see_item).order_by(MenuItem.id)
+    with engine.connect() as conn:
+        rows = conn.execute(query).mappings().all()
+    if not rows:
+        raise HTTPException(401, "Unknown user")
+    return JSONResponse([dict(row) for row in rows if row["id"] is not None])
 
 
 @app.post("/menu", status_code=201)
@@ -661,21 +730,35 @@ def healthz():
         return Response(status_code=503, headers={"Cache-Control": "no-store"})
     return {"status": "ok"}
 
-@app.middleware("http")
-async def security_headers(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
-        "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-    response.headers["Cache-Control"] = "no-store"
-    if request.url.scheme == "https":
-        response.headers["Strict-Transport-Security"] = "max-age=31536000"
-    return response
+class SecurityHeadersMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def send_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["X-Frame-Options"] = "DENY"
+                headers["Referrer-Policy"] = "no-referrer"
+                headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+                headers["Content-Security-Policy"] = (
+                    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                    "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+                    "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+                )
+                headers["Cache-Control"] = "no-store"
+                if scope["scheme"] == "https":
+                    headers["Strict-Transport-Security"] = "max-age=31536000"
+            await send(message)
+
+        await self.app(scope, receive, send_headers)
+
+
+app.add_middleware(SecurityHeadersMiddleware)
 
 from Backend.accounts import make_accounts_router
 app.include_router(make_accounts_router(get_db, current_user))

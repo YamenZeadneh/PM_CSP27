@@ -2,19 +2,20 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>CafeQuick Staff</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <!-- data-page tells common.js which kind of account this page accepts -->
 <body data-page="staff">
-  <a id="skip" class="skip" href="#content">Skip to content</a>
+  <a id="skip" class="skip" href="#content" tabindex="0">Skip to content</a>
 
   <header class="top">
     <h1>CafeQuick Staff</h1>
     <!-- Shown after sign-in: name, role and account switch. -->
     <span id="who" class="who" hidden>
       <span id="roleInfo" class="chip"></span>
+      <button id="autoUpdates" type="button" class="ghost light" hidden>Pause live updates</button>
       <button id="signOut" type="button" class="ghost light">Sign out</button>
     </span>
 
@@ -111,7 +112,9 @@
   </div>
 
   <p class="hint" style="padding:12px 16px"><a href="/privacy.html">Privacy notice</a></p>
-  <div id="status" role="status" aria-live="polite"></div>
+  <div id="status" aria-hidden="true"></div>
+  <div id="actionAnnouncement" class="visually-hidden" role="status" aria-atomic="true"></div>
+  <div id="errorAnnouncement" class="visually-hidden" role="alert" aria-atomic="true"></div>
   <details class="raw">
     <summary>Request status</summary>
     <pre id="output">Nothing sent yet.</pre>
