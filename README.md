@@ -17,21 +17,6 @@ start with a 50 JD wallet.
 Render serves the app from GitHub `main`. To publish a code update, push it to
 `main`, then select **Manual Deploy → Deploy latest commit** in Render.
 
-## Code Status
-
-**Open work as of 7 December 2026** · All times are in Amman.
-
-| NFR | Remaining action |
-|---|---|
-| 01 · Peak load | Verify the 8 December 11:30–12:30 result for the isolated Desktop HTTPS deployment and its 500 synthetic users. |
-| 02 · Availability | Check the replacement Render report on 8 January 2027 against the 99.5% target. The new measurement runs from 8 December through 7 January on service days, 07:00–16:00. |
-
----
-
-Contents: [Code Status](#code-status) | 1 Run locally | 2 Project in 5 lines | 3 Architecture and file map | 4 Business rules and where they live | 5 Walkthrough of place_order | 6 Concepts you must be able to explain | 7 Order life cycle | 8 Accounts and roles | 9 REST API | 10 Tests | 11 Front end | 12 Gaps vs the brief (be honest in the exam) | 13 Likely exam questions | 14 Presentation outline | 15 Sources to study | 16 Diagrams (PMP 5 and 6; legacy) | 17 CafeQuick — Architecture Diagrams and ADRs
-
----
-
 ## 1. تشغيل المشروع
 
 ### 1.1 النسخة المنشورة
